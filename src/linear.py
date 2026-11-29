@@ -21,7 +21,7 @@ from .config import PERIODO, RESULTADOS
 from .dados import SERIES, carregar_covariaveis, carregar_split
 from .features import (BLOCOS, CONJUNTOS, ESTRATEGIAS, JANELAS, matriz_futura_direta, preparar,
                        prever_tabular)
-from .sarima import _convergiu, ljungbox, residuos_uteis
+from .sarima import _convergiu, ljungbox, problema_ajuste, residuos_uteis
 
 CLASSE = "linear"
 ALPHAS = np.logspace(-3, 3, 13)
@@ -67,12 +67,13 @@ def _ajuste_sarimax(y, X, ordem, sazonal, maxiter):
 
 
 def ajustar_sarimax(y, X, ordem, sazonal):
-    """Mesma regra de `sarima.ajustar`: maxiter 200 -> 1000; RuntimeError se não convergir."""
+    """Mesma regra de `sarima.ajustar`: maxiter 200 -> 1000; RuntimeError se inválido."""
     res = _ajuste_sarimax(y, X, ordem, sazonal, 200)
     if not _convergiu(res):
         res = _ajuste_sarimax(y, X, ordem, sazonal, 1000)
-    if not _convergiu(res):
-        raise RuntimeError(f"SARIMAX{tuple(ordem)}x{tuple(sazonal)} não convergiu com maxiter=1000")
+    motivo = problema_ajuste(res)
+    if motivo:
+        raise RuntimeError(f"SARIMAX{tuple(ordem)}x{tuple(sazonal)} inválido: {motivo}")
     return res
 
 

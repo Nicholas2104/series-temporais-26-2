@@ -52,19 +52,20 @@ def test_decidir_d_passeio_aleatorio_da_um():
 def test_grade_tabela_e_vencedor():
     y = _sarima_simulada()
     tab = sarima.grade(y, d=0, p_max=1, q_max=1, P_max=1, Q_max=1, n_jobs=1)
-    assert list(tab.columns) == ["p", "d", "q", "P", "D", "Q", "aic", "convergiu", "erro", "aviso"]
+    assert list(tab.columns) == ["p", "d", "q", "P", "D", "Q", "aic", "convergiu", "valido", "motivo", "erro", "aviso"]
     assert len(tab) == 2 * 2 * 2 * 2
     assert tab[["p", "q", "P", "Q"]].drop_duplicates().shape[0] == 16
     assert (tab["d"] == 0).all() and (tab["D"] == 1).all()
     venc = sarima.escolher(tab)
-    ok = tab[tab["convergiu"]]
-    assert bool(venc["convergiu"])
+    ok = tab[tab["valido"]]
+    assert bool(venc["valido"])
     assert venc["aic"] == ok["aic"].min()
 
 
 def test_escolher_exclui_nao_convergidos():
     tab = pd.DataFrame({"p": [0, 1], "d": 0, "q": 0, "P": 0, "D": 1, "Q": 0,
-                        "aic": [1.0, 5.0], "convergiu": [False, True], "erro": "", "aviso": ""})
+                        "aic": [1.0, 5.0], "convergiu": [False, True], "valido": [False, True],
+                        "motivo": ["não convergiu", ""], "erro": "", "aviso": ""})
     assert sarima.escolher(tab)["p"] == 1
 
 
@@ -134,3 +135,30 @@ def test_tabela_coef_com_ajuste_real():
     t = sarima.tabela_coef(res)
     assert list(t["param"]) == ["ar.L1", "ma.S.L7", "sigma2"]
     assert t["ep"].notna().all()
+
+
+def _res_falso(llf=-1000.0, aic=2010.0, bse=(0.1, 0.2, 5.0), convergiu=True):
+    return SimpleNamespace(mle_retvals={"converged": convergiu}, llf=llf, aic=aic,
+                           bse=np.asarray(bse, dtype=float))
+
+
+def test_problema_ajuste_detecta_degenerados():
+    assert sarima.problema_ajuste(_res_falso()) == ""
+    assert "convergiu" in sarima.problema_ajuste(_res_falso(convergiu=False))
+    # log-verossimilhança exatamente 0 (AIC = 2k): otimizador quebrou
+    assert sarima.problema_ajuste(_res_falso(llf=0.0, aic=16.0)) != ""
+    assert sarima.problema_ajuste(_res_falso(bse=(0.1, np.nan, 5.0))) != ""
+    assert sarima.problema_ajuste(_res_falso(bse=(0.1, -0.0, 5.0))) != ""
+
+
+def test_escolher_ignora_invalidos_mesmo_com_aic_menor():
+    tab = pd.DataFrame({"p": [0, 1], "d": 0, "q": 0, "P": 0, "D": 1, "Q": 0,
+                        "aic": [16.0, 5000.0], "convergiu": [True, True], "valido": [False, True],
+                        "motivo": ["erro-padrão não finito ou não positivo", ""], "erro": "", "aviso": ""})
+    assert sarima.escolher(tab)["p"] == 1
+
+
+def test_ajustar_rejeita_ajuste_degenerado(monkeypatch):
+    monkeypatch.setattr(sarima, "_ajustar_com_retry", lambda y, o, s: _res_falso(llf=0.0, aic=16.0))
+    with pytest.raises(RuntimeError):
+        sarima.ajustar(np.zeros(100), (1, 0, 0), (0, 1, 1, 7))

@@ -24,7 +24,7 @@ from .diagnostico import figura_diferenciada, figura_residuos
 ERROS_AJUSTE = (ValueError, np.linalg.LinAlgError, RuntimeError)
 LIMIAR_UNIDADE = 0.95
 LAGS_LB = [14, 21, 28]  # lag 7 ficaria sem graus de liberdade com até 10 coeficientes
-COLUNAS_GRADE = ["p", "d", "q", "P", "D", "Q", "aic", "convergiu", "erro", "aviso"]
+COLUNAS_GRADE = ["p", "d", "q", "P", "D", "Q", "aic", "convergiu", "valido", "motivo", "erro", "aviso"]
 
 
 # ---------------------------------------------------------------- raiz unitária (d)
@@ -68,6 +68,23 @@ def _convergiu(res) -> bool:
     return bool(res.mle_retvals["converged"])
 
 
+def problema_ajuste(res) -> str:
+    """'' se o ajuste é utilizável; senão o motivo.
+
+    "Convergiu" não basta: há ajustes em que o otimizador para com log-verossimilhança
+    exatamente 0 (AIC = 2k) e erros-padrão NaN/0. Esses ajustes ganhariam qualquer
+    ranking por AIC, então ficam na tabela marcados e fora da escolha.
+    """
+    if not _convergiu(res):
+        return "não convergiu"
+    if not (np.isfinite(res.llf) and np.isfinite(res.aic)) or res.llf == 0:
+        return "log-verossimilhança degenerada"
+    bse = np.asarray(res.bse, dtype=float)
+    if not (np.isfinite(bse).all() and (bse > 0).all()):
+        return "erro-padrão não finito ou não positivo"
+    return ""
+
+
 def _ajustar_com_retry(y, ordem, sazonal):
     res = _ajuste_bruto(y, ordem, sazonal, 200)
     if not _convergiu(res):
@@ -78,20 +95,23 @@ def _ajustar_com_retry(y, ordem, sazonal):
 def ajustar(y, ordem, sazonal):
     """Ajusta com retry (200 -> 1000 iterações); levanta RuntimeError se não convergir."""
     res = _ajustar_com_retry(y, ordem, sazonal)
-    if not _convergiu(res):
-        raise RuntimeError(f"SARIMA{tuple(ordem)}x{tuple(sazonal)} não convergiu com maxiter=1000")
+    motivo = problema_ajuste(res)
+    if motivo:
+        raise RuntimeError(f"SARIMA{tuple(ordem)}x{tuple(sazonal)} inválido: {motivo}")
     return res
 
 
 def _linha_grade(y, p, d, q, P, D, Q, m):
     base = {"p": p, "d": d, "q": q, "P": P, "D": D, "Q": Q,
-            "aic": np.nan, "convergiu": False, "erro": "", "aviso": ""}
+            "aic": np.nan, "convergiu": False, "valido": False, "motivo": "", "erro": "", "aviso": ""}
     with warnings.catch_warnings(record=True) as avisos:
         warnings.simplefilter("always")
         try:
             res = _ajustar_com_retry(y, (p, d, q), (P, D, Q, m))
             base["aic"] = float(res.aic)
             base["convergiu"] = _convergiu(res)
+            base["motivo"] = problema_ajuste(res)
+            base["valido"] = base["motivo"] == ""
         except ERROS_AJUSTE as e:
             base["erro"] = f"{type(e).__name__}: {e}"
     base["aviso"] = " | ".join(sorted({str(a.message).strip()[:200] for a in avisos
@@ -110,10 +130,10 @@ def grade(y, d: int, D: int = 1, m: int = PERIODO, p_max: int = 3, q_max: int = 
 
 
 def escolher(tab: pd.DataFrame) -> pd.Series:
-    """Linha de menor AIC entre as convergidas."""
-    ok = tab[tab["convergiu"].astype(bool) & tab["aic"].notna()]
+    """Linha de menor AIC entre os ajustes válidos (convergidos e não degenerados)."""
+    ok = tab[tab["valido"].astype(bool) & tab["aic"].notna()]
     if ok.empty:
-        raise ValueError("nenhum ajuste convergiu na grade")
+        raise ValueError("nenhum ajuste válido na grade")
     return ok.loc[ok["aic"].idxmin()]
 
 
@@ -194,7 +214,8 @@ def estagio(n_jobs: int) -> None:
 
     pd.DataFrame(testes)[["series", "adf_stat", "adf_p", "kpss_stat", "kpss_p", "aviso", "veredito",
                           "d"]].to_csv(RESULTADOS / "sarima_testes.csv", index=False)
-    gravar(aics, "sarima_aic.csv", ["series", "p", "d", "q", "P", "D", "Q", "aic", "convergiu", "erro"])
+    gravar(aics, "sarima_aic.csv", ["series", "p", "d", "q", "P", "D", "Q", "aic", "convergiu", "valido",
+                                    "motivo", "erro"])
     gravar(coefs, "sarima_coef.csv", ["series", "param", "valor", "ep", "perto_unidade"])
     gravar(lbs, "sarima_ljungbox.csv", ["series", "lag", "stat", "p"])
     (RESULTADOS / "sarima_ordens.json").write_text(json.dumps(ordens, indent=2))
