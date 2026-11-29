@@ -1,121 +1,237 @@
-from pathlib import Path
+"""Classe linear da Tarefa 3: OLS, Ridge, Lasso, stepwise por blocos e regressão com erros SARIMA.
+
+Todos os candidatos da classe são pontuados no mesmo CSV (`backtest_linear.csv`).
+Ridge/Lasso padronizam as colunas dentro do Pipeline (na janela de ajuste).
+"""
+import itertools
+import json
+import warnings
+from functools import partial
+
 import numpy as np
 import pandas as pd
-import itertools
-from .dados import carregar_split, SERIES
-from .metricas import mase
+from sklearn.linear_model import Lasso, LinearRegression, Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from statsmodels.tsa.statespace.sarimax import SARIMAX
 
-DADOS = Path(__file__).resolve().parent.parent / "dados"
+from . import backtest
+from .backtest import Candidato, resumo, rodar, vencedor
+from .config import PERIODO, RESULTADOS
+from .dados import SERIES, carregar_covariaveis, carregar_split
+from .features import (BLOCOS, CONJUNTOS, ESTRATEGIAS, JANELAS, matriz_futura_direta, preparar,
+                       prever_tabular)
+from .sarima import _convergiu, ljungbox, residuos_uteis
 
-# dias finais do treino usados no ajuste
-JANELA = 365  
-# pares seno/cosseno da sazonalidade anual
-K_FOURIER = 3  
-TENDENCIA = False 
-
-PRECO = {
-    "store_total": "preco_store_total",
-    "FOODS": "preco_FOODS",
-    "HOBBIES": "preco_HOBBIES",
-}
-
-
-def carregar_covariaveis():
-    cov = pd.read_csv(DADOS / "covariaveis.csv", parse_dates=["date"])
-    return cov.set_index("date").sort_index()
-
-
-def _evento(sub: pd.DataFrame):
-    tem = pd.Series(False, index=sub.index)
-    for c in ("event_type_1", "event_type_2"):
-        if c in sub.columns:
-            col = sub[c].astype("string").str.strip()
-            tem |= col.notna() & (col != "")
-    return tem.to_numpy(dtype=float)
+CLASSE = "linear"
+ALPHAS = np.logspace(-3, 3, 13)
+MAX_ITER_LASSO = 50_000
+BLOCOS_SARIMAX = ("feriado", "snap", "evento", "preco")
+BLOCO_INICIAL = "dow"
+LAGS_LB_OLS = [7, 14, 28]
+LAGS_LB_SARIMAX = [14, 21, 28]  # lag 7 não tem graus de liberdade com p+q+P+Q > 0
+ARQUIVO_BACKTEST = "backtest_linear.csv"
+ARQUIVO_ORDENS = RESULTADOS / "sarima_ordens.json"  # monkeypatchável nos testes
 
 
-def montar_features(datas, cov, serie, t0, preco_media, preco_desvio, k=K_FOURIER, tendencia=TENDENCIA):
-    idx = pd.DatetimeIndex(datas)
-    sub = cov.reindex(idx)
-    X = pd.DataFrame(index=idx)
-    X["const"] = 1.0
+# ---------------------------------------------------------------- modelos tabulares
 
-    # calendário do dia previsto, com domingo sendo a referência
-    for d in range(6): 
-        X[f"dow_{d}"] = (idx.dayofweek == d).astype(float)
-
-    X["natal"] = ((idx.month == 12) & (idx.day == 25)).astype(float)
-    X["vespera_natal"] = ((idx.month == 12) & (idx.day == 24)).astype(float)
-    ang = 2 * np.pi * idx.dayofyear.to_numpy() / 365.25
-
-    for j in range(1, k + 1):
-        X[f"sin_{j}"] = np.sin(j * ang)
-        X[f"cos_{j}"] = np.cos(j * ang)
-
-    if tendencia:
-        X["t"] = (idx - t0).days.to_numpy() / 365.25
-
-    # covariáveis conhecidas na origem
-    X["snap_CA"] = sub["snap_CA"].fillna(0).astype(float).to_numpy()
-    X["evento"] = _evento(sub)
-    preco = sub[PRECO[serie]].astype(float).ffill().bfill()
-    X["preco_z"] = ((preco - preco_media) / preco_desvio).to_numpy()
-    return X
+def _criar_modelo(modelo: str, alpha=None):
+    """Fábrica de módulo (picklável via partial)."""
+    if modelo == "ols":
+        return LinearRegression()
+    cls = {"ridge": Ridge, "lasso": Lasso}[modelo]
+    kw = {"max_iter": MAX_ITER_LASSO} if modelo == "lasso" else {}
+    return Pipeline([("padroniza", StandardScaler()), ("reg", cls(alpha=alpha, **kw))])
 
 
-def ajustar_e_prever(y_treino: pd.Series, datas_prev, cov, serie, janela=JANELA, k=K_FOURIER, tendencia=TENDENCIA):
-    """Ajusta só em y_treino e prevê datas_prev"""
-    y_fit = y_treino.iloc[-janela:] if janela else y_treino
-    t0 = y_fit.index[0]
+# ---------------------------------------------------------------- regressão com erros SARIMA
 
-    # média e desvio do preço
-    preco_tr = cov.reindex(y_fit.index)[PRECO[serie]].astype(float).ffill().bfill()
-    media = preco_tr.mean()
-    desvio = preco_tr.std()
-    if not np.isfinite(desvio) or desvio == 0:
-        desvio = 1.0
-
-    X_fit = montar_features(y_fit.index, cov, serie, t0, media, desvio, k, tendencia)
-    X_prev = montar_features(datas_prev, cov, serie, t0, media, desvio, k, tendencia)
-
-    beta, *_ = np.linalg.lstsq(X_fit.to_numpy(), y_fit.to_numpy(dtype=float), rcond=None)
-    return np.clip(X_prev.to_numpy() @ beta, 0, None)  # vendas não são negativas
+def _ordens(serie: str) -> dict:
+    if not ARQUIVO_ORDENS.exists():
+        raise FileNotFoundError(f"{ARQUIVO_ORDENS} não existe: rode `python selecao.py sarima` primeiro")
+    return json.loads(ARQUIVO_ORDENS.read_text())[serie]
 
 
-def linear_forecast(treino: pd.DataFrame, datas_prev, serie: str) -> np.ndarray:
-    return ajustar_e_prever(treino[serie], datas_prev, carregar_covariaveis(), serie)
+def _exog_fit(ctx):
+    """Colunas de ajuste sem as constantes (ex.: bloco que não varia na amostra)."""
+    X = ctx.X
+    return X.loc[:, X.nunique() > 1]
 
 
-# ---------------------------------------------------------------------------
-# Escolha dos hiperparâmetros.
-# Comparando janela de ajuste, tendência e pares de Fourier pelo MASE médio.
-# ---------------------------------------------------------------------------
+def _ajuste_sarimax(y, X, ordem, sazonal, maxiter):
+    m = SARIMAX(np.asarray(y, dtype=float), exog=np.asarray(X, dtype=float), order=tuple(ordem),
+                seasonal_order=tuple(sazonal), trend="n", enforce_stationarity=True,
+                enforce_invertibility=True)
+    return m.fit(disp=False, maxiter=maxiter)
 
-ORIGENS_SELECAO = pd.to_datetime(["2015-12-06", "2016-01-03", "2016-01-31", "2016-02-28"])
 
-def selecionar(h: int = 28):
-    treino, _ = carregar_split()  
+def ajustar_sarimax(y, X, ordem, sazonal):
+    """Mesma regra de `sarima.ajustar`: maxiter 200 -> 1000; RuntimeError se não convergir."""
+    res = _ajuste_sarimax(y, X, ordem, sazonal, 200)
+    if not _convergiu(res):
+        res = _ajuste_sarimax(y, X, ordem, sazonal, 1000)
+    if not _convergiu(res):
+        raise RuntimeError(f"SARIMAX{tuple(ordem)}x{tuple(sazonal)} não convergiu com maxiter=1000")
+    return res
+
+
+def _prever_sarimax(y_hist, cov, datas_prev, serie, ordem, sazonal, blocos) -> np.ndarray:
+    ctx = preparar(y_hist, cov, serie, blocos, "direta", None)
+    X = _exog_fit(ctx)
+    res = ajustar_sarimax(ctx.y, X, ordem, sazonal)
+    Xf = matriz_futura_direta(ctx, datas_prev)[X.columns]
+    p = np.asarray(res.forecast(len(datas_prev), exog=np.asarray(Xf, dtype=float)), dtype=float)
+    return np.clip(p, 0, None)
+
+
+# ---------------------------------------------------------------- contrato do backtest
+
+def prever_linear(y_hist, cov, datas_prev, serie, modelo, estrategia=None, janela=None,
+                  blocos=None, alpha=None, ordem=None, sazonal=None) -> np.ndarray:
+    if modelo == "sarimax":
+        return _prever_sarimax(y_hist, cov, datas_prev, serie, ordem, sazonal,
+                               tuple(blocos or BLOCOS_SARIMAX))
+    if modelo not in ("ols", "ridge", "lasso"):
+        raise ValueError(f"modelo desconhecido: {modelo}")
+    blocos = tuple(blocos or CONJUNTOS["D"])
+    return prever_tabular(partial(_criar_modelo, modelo, alpha), y_hist, cov, datas_prev, serie,
+                          blocos, estrategia, janela)
+
+
+def prever_config(params: dict, y_hist, cov, datas_prev, serie) -> np.ndarray:
+    """Reajusta uma configuração vencedora (params do backtest) e prevê datas_prev."""
+    return prever_linear(y_hist, cov, datas_prev, serie, **params)
+
+
+# ---------------------------------------------------------------- candidatos
+
+def _sufixo_janela(janela) -> str:
+    return "j" + ("tudo" if janela is None else str(janela))
+
+
+def candidatos_base() -> list[Candidato]:
+    lista = []
+    for estrategia, conj, janela in itertools.product(ESTRATEGIAS, CONJUNTOS, JANELAS):
+        params = {"modelo": "ols", "estrategia": estrategia, "janela": janela,
+                  "blocos": list(CONJUNTOS[conj])}
+        lista.append(Candidato(CLASSE, f"ols_{estrategia}_{conj}_{_sufixo_janela(janela)}", params,
+                               prever_linear))
+    for modelo, alpha, estrategia, janela in itertools.product(("ridge", "lasso"), ALPHAS, ESTRATEGIAS, JANELAS):
+        alpha = float(alpha)
+        params = {"modelo": modelo, "estrategia": estrategia, "janela": janela,
+                  "blocos": list(CONJUNTOS["D"]), "alpha": alpha}
+        lista.append(Candidato(CLASSE, f"{modelo}_{estrategia}_a{alpha:g}_{_sufixo_janela(janela)}",
+                               params, prever_linear))
+    return lista
+
+
+def candidatos_sarimax() -> dict[str, Candidato]:
+    out = {}
+    for serie in SERIES:
+        o = _ordens(serie)
+        params = {"modelo": "sarimax", "estrategia": "direta", "janela": None,
+                  "blocos": list(BLOCOS_SARIMAX), "ordem": list(o["ordem"]), "sazonal": list(o["sazonal"])}
+        out[serie] = Candidato(CLASSE, "sarimax", params, prever_linear)
+    return out
+
+
+# ---------------------------------------------------------------- stepwise por blocos
+
+def _nome_blocos(estrategia, janela, blocos) -> str:
+    return f"ols_{estrategia}_{_sufixo_janela(janela)}_[{'+'.join(sorted(blocos))}]"
+
+
+def _candidato_blocos(estrategia, janela, blocos) -> Candidato:
+    params = {"modelo": "ols", "estrategia": estrategia, "janela": janela,
+              "blocos": [b for b in BLOCOS if b in blocos]}
+    return Candidato(CLASSE, _nome_blocos(estrategia, janela, blocos), params, prever_linear)
+
+
+def stepwise(serie, treino, cov, arquivo, estrategia, janela, n_jobs=1) -> list[dict]:
+    """Forward stepwise por blocos (OLS) pela MASE média do backtest; para quando nada melhora."""
+    def medias(conjuntos):
+        cands = [_candidato_blocos(estrategia, janela, c) for c in conjuntos]
+        res = resumo(rodar(cands, treino, cov, [serie], arquivo, n_jobs))
+        m = res.set_index("candidato")
+        return {tuple(c): (float(m.loc[_nome_blocos(estrategia, janela, c), "media"])
+                           if _nome_blocos(estrategia, janela, c) in m.index
+                           and bool(m.loc[_nome_blocos(estrategia, janela, c), "completo"]) else np.inf)
+                for c in conjuntos}
+
+    atual = (BLOCO_INICIAL,)
+    melhor = medias([atual])[atual]
+    linhas = [{"series": serie, "passo": 0, "bloco_adicionado": BLOCO_INICIAL,
+               "blocos": "+".join(atual), "media": melhor}]
+    while True:
+        restantes = [b for b in BLOCOS if b not in atual]
+        if not restantes:
+            break
+        tentativas = [atual + (b,) for b in restantes]
+        m = medias(tentativas)
+        cand = min(tentativas, key=lambda t: m[tuple(t)])
+        if not m[cand] < melhor:
+            break
+        atual, melhor = cand, m[cand]
+        linhas.append({"series": serie, "passo": len(linhas), "bloco_adicionado": cand[-1],
+                       "blocos": "+".join(sorted(atual)), "media": melhor})
+    return linhas
+
+
+# ---------------------------------------------------------------- Ljung-Box
+
+def residuos_ols(y, cov, serie, estrategia, janela, blocos) -> pd.Series:
+    """Resíduos dentro da amostra do OLS reajustado no treino completo."""
+    ctx = preparar(y, cov, serie, blocos, estrategia, janela)
+    modelo = LinearRegression().fit(ctx.X, ctx.y)
+    return ctx.y - modelo.predict(ctx.X)
+
+
+def ljungbox_sarimax(y, cov, serie, ordem, sazonal, blocos=BLOCOS_SARIMAX) -> pd.DataFrame:
+    ctx = preparar(y, cov, serie, tuple(blocos), "direta", None)
+    res = ajustar_sarimax(ctx.y, _exog_fit(ctx), ordem, sazonal)
+    r = residuos_uteis(res, ordem[1], sazonal[1], sazonal[3])
+    p, _, q = ordem
+    P, _, Q, _ = sazonal
+    return ljungbox(r, model_df=p + q + P + Q, lags=LAGS_LB_SARIMAX)
+
+
+# ---------------------------------------------------------------- estágio
+
+def _melhor_ols(res: pd.DataFrame, serie: str) -> dict:
+    nomes = {c.nome for c in candidatos_base() if c.params["modelo"] == "ols"}
+    sel = res[res["candidato"].isin(nomes)]
+    return vencedor(sel, serie, CLASSE)["params"]
+
+
+def estagio(n_jobs: int) -> None:
+    RESULTADOS.mkdir(parents=True, exist_ok=True)
+    treino, _ = carregar_split()
     cov = carregar_covariaveis()
+    arquivo = RESULTADOS / ARQUIVO_BACKTEST
 
-    linhas = []
-    for janela, tendencia, k in itertools.product([None, 730, 365], [False, True], [0, 3]):
-        erros = {s: [] for s in SERIES}
+    rodar(candidatos_base(), treino, cov, SERIES, arquivo, n_jobs)
+    sarimax = candidatos_sarimax()
+    for serie in SERIES:
+        rodar([sarimax[serie]], treino, cov, [serie], arquivo, n_jobs)
+    res = resumo(rodar([], treino, cov, SERIES, arquivo, n_jobs))
 
-        for o in ORIGENS_SELECAO:
-            a = treino.loc[:o]
-            b = treino.loc[o + pd.Timedelta(days=1): o + pd.Timedelta(days=h)]
-            for s in SERIES:
-                yhat = ajustar_e_prever(a[s], b.index, cov, s, janela, k, tendencia)
-                erros[s].append(mase(b[s], yhat, a[s]))
+    passos, lbs = [], []
+    for serie in SERIES:
+        p = _melhor_ols(res, serie)
+        passos += stepwise(serie, treino, cov, arquivo, p["estrategia"], p["janela"], n_jobs)
+        r = residuos_ols(treino[serie], cov, serie, p["estrategia"], p["janela"], p["blocos"])
+        lbs.append(ljungbox(r, model_df=0, lags=LAGS_LB_OLS).assign(series=serie, modelo="ols"))
+        s = sarimax[serie].params
+        lbs.append(ljungbox_sarimax(treino[serie], cov, serie, s["ordem"], s["sazonal"])
+                   .assign(series=serie, modelo="sarimax"))
 
-        linha = {"janela": janela or "tudo", "tendencia": tendencia, "K": k}
-        linha.update({s: round(float(np.mean(v)), 3) for s, v in erros.items()})
-        linhas.append(linha)
+    pd.DataFrame(passos, columns=["series", "passo", "bloco_adicionado", "blocos", "media"]).to_csv(
+        RESULTADOS / "stepwise_linear.csv", index=False)
+    pd.concat(lbs, ignore_index=True)[["series", "modelo", "lag", "stat", "p"]].to_csv(
+        RESULTADOS / "ljungbox_linear.csv", index=False)
 
-    df = pd.DataFrame(linhas)
-    df["media"] = df[SERIES].mean(axis=1).round(3)
-    return df.sort_values("media")
-
-
-if __name__ == "__main__":
-    print(selecionar().to_string(index=False))
+    res = resumo(rodar([], treino, cov, SERIES, arquivo, n_jobs))
+    for serie in SERIES:
+        v = vencedor(res, serie, CLASSE)
+        print(f"{serie}: {v['candidato']} MASE={v['media']:.4f} ± {v['ep']:.4f}")
