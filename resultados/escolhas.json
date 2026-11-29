@@ -1,0 +1,341 @@
+{
+  "FOODS": {
+    "naive_sazonal": {
+      "classe": "naive_sazonal",
+      "candidato": "naive_sazonal",
+      "params": {},
+      "media": 0.9808055890383005,
+      "ep": 0.058814369474225275,
+      "segundo": null,
+      "media_segundo": null,
+      "empate": false
+    },
+    "sarima": {
+      "classe": "sarima",
+      "candidato": "sarima",
+      "params": {
+        "ordem": [
+          2,
+          0,
+          2
+        ],
+        "sazonal": [
+          1,
+          1,
+          2,
+          7
+        ]
+      },
+      "media": 0.8782355544789708,
+      "ep": 0.09081198510432073,
+      "segundo": null,
+      "media_segundo": null,
+      "empate": false
+    },
+    "linear": {
+      "classe": "linear",
+      "candidato": "ols_recursiva_j730_[dow+feriado+lags+medias_lag]",
+      "params": {
+        "blocos": [
+          "dow",
+          "feriado",
+          "lags",
+          "medias_lag"
+        ],
+        "estrategia": "recursiva",
+        "janela": 730,
+        "modelo": "ols"
+      },
+      "media": 0.7126336235812516,
+      "ep": 0.07543021851230645,
+      "segundo": "ols_recursiva_j730_[dow+feriado+lags+medias_lag+preco]",
+      "media_segundo": 0.7129693169514297,
+      "empate": true
+    },
+    "arvore": {
+      "classe": "arvore",
+      "candidato": "gb_direta_n600_d5_f5_jtudo",
+      "params": {
+        "estrategia": "direta",
+        "familia": "gb",
+        "janela": null,
+        "learning_rate": 0.05,
+        "max_depth": 5,
+        "min_samples_leaf": 5,
+        "n_estimators": 600
+      },
+      "media": 0.6811444658659209,
+      "ep": 0.0429129379984422,
+      "segundo": "gb_recursiva_n600_d5_f20_jtudo",
+      "media_segundo": 0.6819837120530857,
+      "empate": true
+    },
+    "rede": {
+      "classe": "rede",
+      "candidato": "mlp_recursiva_h64-32_a0.01_jtudo|ep50",
+      "params": {
+        "alpha": 0.01,
+        "estrategia": "recursiva",
+        "hidden": [
+          64,
+          32
+        ],
+        "janela": null,
+        "modelo": "mlp",
+        "variante": "ep50"
+      },
+      "media": 0.5467049890097203,
+      "ep": 0.05819267247733935,
+      "segundo": "mlp_recursiva_h64-32_a0.1_jtudo|ep200",
+      "media_segundo": 0.5510436180315659,
+      "empate": true
+    },
+    "campeao": {
+      "classe": "rede",
+      "candidato": "mlp_recursiva_h64-32_a0.01_jtudo|ep50",
+      "params": {
+        "alpha": 0.01,
+        "estrategia": "recursiva",
+        "hidden": [
+          64,
+          32
+        ],
+        "janela": null,
+        "modelo": "mlp",
+        "variante": "ep50"
+      },
+      "media": 0.5467049890097203,
+      "ep": 0.05819267247733935,
+      "segundo": "gb_direta_n600_d5_f5_jtudo",
+      "media_segundo": 0.6811444658659209,
+      "empate": false
+    }
+  },
+  "HOBBIES": {
+    "naive_sazonal": {
+      "classe": "naive_sazonal",
+      "candidato": "naive_sazonal",
+      "params": {},
+      "media": 0.9168275958764092,
+      "ep": 0.05591974888282624,
+      "segundo": null,
+      "media_segundo": null,
+      "empate": false
+    },
+    "sarima": {
+      "classe": "sarima",
+      "candidato": "sarima",
+      "params": {
+        "ordem": [
+          3,
+          0,
+          1
+        ],
+        "sazonal": [
+          2,
+          1,
+          1,
+          7
+        ]
+      },
+      "media": 0.769379921608933,
+      "ep": 0.047934490028730604,
+      "segundo": null,
+      "media_segundo": null,
+      "empate": false
+    },
+    "linear": {
+      "classe": "linear",
+      "candidato": "ols_recursiva_j730_[dow+feriado+fourier+medias_lag+preco]",
+      "params": {
+        "blocos": [
+          "dow",
+          "feriado",
+          "fourier",
+          "preco",
+          "medias_lag"
+        ],
+        "estrategia": "recursiva",
+        "janela": 730,
+        "modelo": "ols"
+      },
+      "media": 0.6990948541181169,
+      "ep": 0.025915787271770664,
+      "segundo": "ols_recursiva_j730_[dow+feriado+fourier+lags+medias_lag+preco]",
+      "media_segundo": 0.701210235281549,
+      "empate": true
+    },
+    "arvore": {
+      "classe": "arvore",
+      "candidato": "gb_recursiva_n300_d5_f5_jtudo",
+      "params": {
+        "estrategia": "recursiva",
+        "familia": "gb",
+        "janela": null,
+        "learning_rate": 0.05,
+        "max_depth": 5,
+        "min_samples_leaf": 5,
+        "n_estimators": 300
+      },
+      "media": 0.7011181904492867,
+      "ep": 0.02571697869982382,
+      "segundo": "rf_recursiva_n100_dNone_f1_j730_padrao",
+      "media_segundo": 0.7109236800530637,
+      "empate": true
+    },
+    "rede": {
+      "classe": "rede",
+      "candidato": "mlp_recursiva_h32-16_a0.1_jtudo|ep50",
+      "params": {
+        "alpha": 0.1,
+        "estrategia": "recursiva",
+        "hidden": [
+          32,
+          16
+        ],
+        "janela": null,
+        "modelo": "mlp",
+        "variante": "ep50"
+      },
+      "media": 0.7120328182709895,
+      "ep": 0.01909361884376648,
+      "segundo": "mlp_recursiva_h32-16_a0.01_jtudo|ep50",
+      "media_segundo": 0.7229377206591722,
+      "empate": true
+    },
+    "campeao": {
+      "classe": "linear",
+      "candidato": "ols_recursiva_j730_[dow+feriado+fourier+medias_lag+preco]",
+      "params": {
+        "blocos": [
+          "dow",
+          "feriado",
+          "fourier",
+          "preco",
+          "medias_lag"
+        ],
+        "estrategia": "recursiva",
+        "janela": 730,
+        "modelo": "ols"
+      },
+      "media": 0.6990948541181169,
+      "ep": 0.025915787271770664,
+      "segundo": "gb_recursiva_n300_d5_f5_jtudo",
+      "media_segundo": 0.7011181904492867,
+      "empate": true
+    }
+  },
+  "store_total": {
+    "naive_sazonal": {
+      "classe": "naive_sazonal",
+      "candidato": "naive_sazonal",
+      "params": {},
+      "media": 1.0289152604609892,
+      "ep": 0.05437111134745209,
+      "segundo": null,
+      "media_segundo": null,
+      "empate": false
+    },
+    "sarima": {
+      "classe": "sarima",
+      "candidato": "sarima",
+      "params": {
+        "ordem": [
+          3,
+          0,
+          3
+        ],
+        "sazonal": [
+          1,
+          1,
+          1,
+          7
+        ]
+      },
+      "media": 0.9617884215085939,
+      "ep": 0.07910927005269981,
+      "segundo": null,
+      "media_segundo": null,
+      "empate": false
+    },
+    "linear": {
+      "classe": "linear",
+      "candidato": "ols_recursiva_j730_[dow+feriado+fourier+lags+preco]",
+      "params": {
+        "blocos": [
+          "dow",
+          "feriado",
+          "fourier",
+          "preco",
+          "lags"
+        ],
+        "estrategia": "recursiva",
+        "janela": 730,
+        "modelo": "ols"
+      },
+      "media": 0.733651103342492,
+      "ep": 0.04445132011918579,
+      "segundo": "ols_recursiva_j730_[dow+feriado+fourier+lags]",
+      "media_segundo": 0.7353322777067745,
+      "empate": true
+    },
+    "arvore": {
+      "classe": "arvore",
+      "candidato": "gb_direta_n300_d7_f1_j730",
+      "params": {
+        "estrategia": "direta",
+        "familia": "gb",
+        "janela": 730,
+        "learning_rate": 0.05,
+        "max_depth": 7,
+        "min_samples_leaf": 1,
+        "n_estimators": 300
+      },
+      "media": 0.6169518485407874,
+      "ep": 0.02094141816885824,
+      "segundo": "gb_direta_n600_d7_f1_j730",
+      "media_segundo": 0.6173034220449589,
+      "empate": true
+    },
+    "rede": {
+      "classe": "rede",
+      "candidato": "mlp_recursiva_h32-16_a0.01_jtudo|ep200",
+      "params": {
+        "alpha": 0.01,
+        "estrategia": "recursiva",
+        "hidden": [
+          32,
+          16
+        ],
+        "janela": null,
+        "modelo": "mlp",
+        "variante": "ep200"
+      },
+      "media": 0.5932149621526619,
+      "ep": 0.036024949078359104,
+      "segundo": "mlp_recursiva_h64-32_a0.01_jtudo|ep50",
+      "media_segundo": 0.5991418945445728,
+      "empate": true
+    },
+    "campeao": {
+      "classe": "rede",
+      "candidato": "mlp_recursiva_h32-16_a0.01_jtudo|ep200",
+      "params": {
+        "alpha": 0.01,
+        "estrategia": "recursiva",
+        "hidden": [
+          32,
+          16
+        ],
+        "janela": null,
+        "modelo": "mlp",
+        "variante": "ep200"
+      },
+      "media": 0.5932149621526619,
+      "ep": 0.036024949078359104,
+      "segundo": "gb_direta_n300_d7_f1_j730",
+      "media_segundo": 0.6169518485407874,
+      "empate": true
+    }
+  }
+}
