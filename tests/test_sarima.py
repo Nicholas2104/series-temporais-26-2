@@ -125,3 +125,12 @@ def test_figuras(tmp_path):
     assert (tmp_path / "a.png").exists() and (tmp_path / "c.png").exists()
     import matplotlib.pyplot as plt
     plt.close("all")
+
+
+def test_tabela_coef_com_ajuste_real():
+    # ajustar() recebe array: os nomes precisam vir de model.param_names
+    y = _sarima_simulada(n=400)
+    res = sarima.ajustar(y, (1, 0, 0), (0, 1, 1, 7))
+    t = sarima.tabela_coef(res)
+    assert list(t["param"]) == ["ar.L1", "ma.S.L7", "sigma2"]
+    assert t["ep"].notna().all()

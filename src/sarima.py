@@ -120,11 +120,14 @@ def escolher(tab: pd.DataFrame) -> pd.Series:
 # ---------------------------------------------------------------- coeficientes e resíduos
 
 def tabela_coef(res) -> pd.DataFrame:
+    # com y em array, params/bse vêm sem índice: os nomes ficam em model.param_names
+    nomes = list(res.params.index) if hasattr(res.params, "index") else list(res.model.param_names)
+    valores, eps = np.asarray(res.params, dtype=float), np.asarray(res.bse, dtype=float)
     linhas = []
-    for nome in res.params.index:
-        valor = float(res.params[nome])
+    for nome, valor, ep in zip(nomes, valores, eps):
+        valor = float(valor)
         raiz = nome.startswith(("ar.", "ma."))
-        linhas.append({"param": nome, "valor": valor, "ep": float(res.bse[nome]),
+        linhas.append({"param": nome, "valor": valor, "ep": float(ep),
                        "perto_unidade": bool(raiz and abs(valor) > LIMIAR_UNIDADE)})
     return pd.DataFrame(linhas, columns=["param", "valor", "ep", "perto_unidade"])
 
