@@ -152,7 +152,7 @@ def stepwise(serie, treino, cov, arquivo, estrategia, janela, n_jobs=1) -> list[
     def medias(conjuntos):
         cands = [_candidato_blocos(estrategia, janela, c) for c in conjuntos]
         res = resumo(rodar(cands, treino, cov, [serie], arquivo, n_jobs))
-        m = res.set_index("candidato")
+        m = res[res["series"] == serie].set_index("candidato")  # o cache traz todas as séries
         return {tuple(c): (float(m.loc[_nome_blocos(estrategia, janela, c), "media"])
                            if _nome_blocos(estrategia, janela, c) in m.index
                            and bool(m.loc[_nome_blocos(estrategia, janela, c), "completo"]) else np.inf)

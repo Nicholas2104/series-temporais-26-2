@@ -85,3 +85,18 @@ def test_stepwise_adiciona_snap_primeiro(tmp_path, monkeypatch):
     assert medias == sorted(medias, reverse=True)
     df = pd.read_csv(tmp_path / "bt.csv")
     assert "ols_direta_jtudo_[dow+snap]" in set(df["candidato"])
+
+
+def test_stepwise_com_cache_de_outra_serie(tmp_path, monkeypatch):
+    # o cache guarda todas as séries; o mesmo nome de candidato aparece em várias
+    monkeypatch.setattr(backtest, "ORIGENS", ORIGENS[-2:])
+    cov = carregar_covariaveis()
+    idx = pd.date_range("2014-06-01", "2016-03-27", freq="D")
+    rng = np.random.default_rng(2)
+    base = 300 + 40 * np.sin(2 * np.pi * np.arange(len(idx)) / 7)
+    treino = pd.DataFrame({"FOODS": base + rng.normal(0, 5, len(idx)),
+                           "HOBBIES": base / 3 + rng.normal(0, 5, len(idx))}, index=idx)
+    arquivo = tmp_path / "bt.csv"
+    linear.stepwise("FOODS", treino, cov, arquivo, "direta", 365, n_jobs=1)
+    linhas = linear.stepwise("HOBBIES", treino, cov, arquivo, "direta", 365, n_jobs=1)
+    assert linhas[0]["series"] == "HOBBIES" and np.isfinite(linhas[0]["media"])
