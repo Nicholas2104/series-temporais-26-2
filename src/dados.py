@@ -23,3 +23,8 @@ def carregar_split() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def datas_holdout() -> pd.DatetimeIndex:
     return pd.DatetimeIndex(pd.read_csv(DADOS / "holdout_datas.csv", parse_dates=["date"])["date"])
+
+
+def carregar_covariaveis() -> pd.DataFrame:
+    cov = pd.read_csv(DADOS / "covariaveis.csv", parse_dates=["date"])
+    return cov.set_index("date").sort_index()
