@@ -29,8 +29,8 @@ LOOKBACK = 56  # dias de entrada da rede sequencial
 
 # MLP (sklearn)
 MLP_ESTRATEGIAS = ("direta", "recursiva")
-MLP_HIDDEN = ((16,), (32, 16))
-MLP_ALPHAS = (0.1, 1.0, 10.0)
+MLP_HIDDEN = ((16,), (32, 16), (64, 32))  # (64, 32) e alpha 0,01 entraram: vencedores na borda
+MLP_ALPHAS = (0.01, 0.1, 1.0, 10.0)
 MLP_LR, MLP_BATCH = 1e-3, 32
 
 # sequencial (torch), estratégia direta multi-saída

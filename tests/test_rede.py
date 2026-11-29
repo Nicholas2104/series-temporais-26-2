@@ -91,10 +91,10 @@ def test_seq_deterministico():
 
 def test_candidatos_grade_completa():
     cands = rede.candidatos()
-    assert len(cands) == 60
-    assert len({c.nome for c in cands}) == 60
+    assert len(cands) == 96
+    assert len({c.nome for c in cands}) == 96
     assert all(c.classe == "rede" for c in cands)
-    assert sum(c.params["modelo"] == "mlp" for c in cands) == 36
+    assert sum(c.params["modelo"] == "mlp" for c in cands) == 72
     assert sum(c.params["modelo"] == "seq" for c in cands) == 24
     for c in cands:
         json.dumps(c.params)
