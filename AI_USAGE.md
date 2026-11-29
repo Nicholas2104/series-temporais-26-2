@@ -76,6 +76,10 @@ As mesmas da Task 1 (ChatGPT, Claude e Gemini) e, na rede, o agente do Cursor de
 
 Após implementarmos o modelo linear, a IA apontou que não tínhamos costurado tudo dentro do `main.py` e que o formato não estava de acordo com o pedido no trabalho.
 
+### Árvore de regressão
+
+A IA alertou sobre a importância de adicionar uma função de seleção na árvore, como a do linear, para justificar a escolha dos parâmetros. (Este parágrafo estava na seção da Task 1 e foi apagado por engano no commit da rede; voltou aqui, na seção da Task 2.)
+
 ## Erros da IA que o grupo corrigiu
 
 ### Ressalva sem medida
@@ -89,3 +93,50 @@ Ao registrar a rede, a IA acrescentou o Cursor à lista de ferramentas da Task 1
 ## Responsabilidade
 
 O grupo responde por tudo o que foi entregue na Task 2, inclusive pelo código e pelos textos escritos com ajuda de IA. A escolha das colunas, da estratégia direta e dos hiperparâmetros, a conferência de que nada da validação entrou no ajuste e as comparações com o naive sazonal e o SARIMA foram revisadas e executadas localmente pelos integrantes antes da entrega.
+
+
+---
+
+# A2 — Revisão final pelo checklist
+
+## Ferramentas usadas
+
+Claude Code (Anthropic), no terminal, com acesso ao repositório. O agente principal (Claude Opus) conduziu o planejamento e a revisão; partes do código foram escritas por subagentes (Claude Sonnet e Opus) a partir de especificações escritas pelo agente principal e aprovadas pelo grupo.
+
+## Onde ajudou
+
+- **Leitura do checklist e diagnóstico do repositório:** a IA comparou cada item do `checklist-a2.pdf` com o código e o relatório e listou o que faltava (ACF/PACF só no nível, `d = 1` no texto contra `d = 0` no código, ordem do SARIMA fixada à mão, hiperparâmetros escolhidos pela média das três séries, ausência de Ridge/Lasso, de floresta/boosting e de arquitetura sequencial).
+- **Planejamento:** cada decisão metodológica foi apresentada como pergunta com alternativas e escolhida pelo grupo (origens do backtest, métrica de escolha, regra do `d`, grade do AIC, restrições, estratégias direta e recursiva, conjuntos de colunas, famílias de árvore, arquiteturas da rede, janela como hiperparâmetro, épocas como hiperparâmetro).
+- **SARIMA:** implementação dos testes ADF e KPSS, da grade de 144 ordens por AIC, da escada de otimizadores e da checagem de ajustes degenerados.
+- **Features e classes:** blocos de colunas, previsão direta e recursiva, OLS, stepwise por blocos, Ridge, Lasso, SARIMAX, árvore, floresta, boosting, MLP, LSTM e GRU, todos escolhidos no mesmo backtest de 8 origens.
+- **Testes:** testes automáticos (`pytest`) escritos antes do código, com foco em vazamento (o modelo só recebe y até a origem; na recursiva só a previsão volta como lag).
+
+## Prompts representativos
+
+1. "look at checklist-a2.pdf, projeto-task2, projeto-task1 and the repo state, i need to make this final delivery. i want you to go step by step with me in ALL decisions on how to make it."
+2. "we will re-do the whole project, going step by step"
+3. (escolha da regra do `d`) "ADF+KPSS, tie → d=0"
+4. (rede) "Keep full grid" — depois de a IA mostrar que a grade completa custava ~10–13 horas de CPU.
+5. (árvore) "Add depth 7 for GB" — depois de a IA mostrar que os vencedores estavam na borda da grade de profundidade.
+
+## Erros da IA que o grupo corrigiu
+
+### Ajustes degenerados do SARIMA aceitos como "convergidos"
+
+Na primeira rodada, a seleção por AIC escolheu para `store_total` e `FOODS` ajustes com AIC exatamente 16 (log-verossimilhança 0), erros-padrão NaN ou zero, MA sazonal −2,0 e σ² de 1,8×10⁸. O critério "convergiu" do otimizador não bastava. Descartamos a rodada, passamos a exigir log-verossimilhança finita e não nula e erros-padrão finitos e positivos, e rodamos de novo. Na segunda rodada, o vencedor de `FOODS` ainda tinha erro-padrão relativo de 10⁻¹¹ no σ² (hessiana singular); acrescentamos o limite de 10⁻⁶ para o erro-padrão relativo.
+
+### Número de origens do backtest
+
+A especificação escrita pela IA pedia origens quinzenais de 2015-11-08 a 2016-02-28 e dizia que eram 8; são 9. Mantivemos o que o grupo tinha decidido (8 origens, a última janela terminando em 27/03) e a primeira origem passou para 2015-11-22.
+
+### Frase do relatório que os números não sustentavam
+
+No rascunho da comparação na validação, a IA escreveu que em `FOODS` as três classes superavam o SARIMA no MAE e no MASE. Na conferência com `metricas.csv`, a rede perde para o SARIMA nas três métricas (MAE 202,0 contra 184,7; MASE 0,590 contra 0,540). O texto foi corrigido, e esses números entraram na célula final do relatório, que falha se o texto e os arquivos divergirem.
+
+### Ljung-Box sem graus de liberdade
+
+O teste de Ljung-Box no lag 7 devolvia p = NaN para os SARIMA com até 10 coeficientes, porque os graus de liberdade (7 − p − q − P − Q) ficavam negativos. Os lags passaram a ser 14, 21 e 28.
+
+## Responsabilidade
+
+O grupo responde por tudo o que foi entregue na A2, inclusive pelo código e pelos textos escritos com ajuda de IA. Todas as escolhas de método foram feitas pelo grupo a partir de alternativas apresentadas; nenhuma escolha usou os 28 dias de validação. O código foi executado localmente e conferido com os scripts `checks/check_task1.py` e `checks/check_task2.py` antes da entrega.
