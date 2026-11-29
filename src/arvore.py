@@ -16,7 +16,7 @@ from .dados import SERIES, carregar_covariaveis, carregar_split
 from .features import CONJUNTOS, ESTRATEGIAS, JANELAS, prever_tabular
 
 CLASSE = "arvore"
-PROFUNDIDADES = {"dt": (4, 8, None), "rf": (4, 8, None), "gb": (2, 3, 5, 7)}  # 7 entrou porque os vencedores ficaram na borda (5)
+PROFUNDIDADES = {"dt": (4, 8, None), "rf": (4, 8, None), "gb": (2, 3, 5, 7, 9)}  # 7 e 9 entraram porque os vencedores ficaram na borda
 N_ARVORES = (100, 300, 600)
 FOLHAS = (1, 5, 20)
 TAXA_GB = 0.05

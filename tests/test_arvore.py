@@ -23,8 +23,8 @@ def _dados(n=500):
 
 
 def test_contagem_e_nomes_unicos(cands):
-    assert len(cands) == (9 + 27 + 36 + 1) * 2 * 3 == 438
-    assert len({c.nome for c in cands}) == 438
+    assert len(cands) == (9 + 27 + 45 + 1) * 2 * 3 == 492
+    assert len({c.nome for c in cands}) == 492
     assert {c.classe for c in cands} == {"arvore"}
 
 
@@ -43,7 +43,7 @@ def test_familias_e_padroes(cands):
     gb = next(c for c in padrao if c.params["familia"] == "gb")
     assert "learning_rate" not in gb.params
     assert sum(c.params["familia"] == "gb" and c.params["estrategia"] == "direta" and c.params["janela"] == 365
-               for c in cands) == 37
+               for c in cands) == 46
     assert any("jtudo" in c.nome for c in cands)
     assert "rf_direta_n300_d8_f5_j730" in {c.nome for c in cands}
 
