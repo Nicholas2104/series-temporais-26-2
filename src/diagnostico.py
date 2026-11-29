@@ -79,6 +79,45 @@ def figura_diagnostico(y: pd.Series, nome: str, m: int = PERIODO, nlags: int = 3
 
     return fig
 
+def _salvar(fig, salvar):
+    if salvar is not None:
+        pasta = os.path.dirname(salvar)
+        if pasta:
+            os.makedirs(pasta, exist_ok=True)
+        fig.savefig(salvar, dpi=120, bbox_inches="tight")
+
+def figura_diferenciada(y, nome: str, d: int, m: int = PERIODO, nlags: int = 35, salvar: str | None = None):
+    """ACF/PACF do nível, de ∇m y e (só se d=1) de ∇∇m y; múltiplos de m marcados."""
+    y = pd.Series(y).astype(float)
+    linhas = [("nível", y), (f"∇{m}", y.diff(m).dropna())]
+    if d == 1:
+        linhas.append((f"∇∇{m}", y.diff(m).diff().dropna()))
+    fig, eixos = plt.subplots(len(linhas), 2, figsize=(12, 3.2 * len(linhas)), constrained_layout=True)
+    eixos = np.atleast_2d(eixos)
+    for (rotulo, x), (ax_acf, ax_pacf) in zip(linhas, eixos):
+        n = _n_obs(x)
+        _stem_correlograma(ax_acf, acf(x, nlags), n, f"ACF — {nome} ({rotulo})")
+        _stem_correlograma(ax_pacf, pacf(x, nlags), n, f"PACF — {nome} ({rotulo})")
+        for ax in (ax_acf, ax_pacf):
+            for k in range(m, nlags + 1, m):
+                ax.axvline(k, color="tab:red", ls=":", lw=0.8, alpha=0.6)
+    fig.suptitle(f"Diferenciação — {nome}", fontsize=14, fontweight="bold")
+    _salvar(fig, salvar)
+    return fig
+
+def figura_residuos(resid, nome: str, nlags: int = 35, salvar: str | None = None):
+    """Resíduos no tempo e ACF dos resíduos com banda ±1,96/√n."""
+    resid = pd.Series(resid) if not isinstance(resid, pd.Series) else resid
+    fig, (ax_t, ax_a) = plt.subplots(2, 1, figsize=(12, 6.5), constrained_layout=True)
+    ax_t.plot(resid.index, resid.values, lw=0.7, color="tab:blue")
+    ax_t.axhline(0, color="black", lw=0.8)
+    ax_t.set_title(f"Resíduos — {nome}")
+    ax_t.margins(x=0.01)
+    _stem_correlograma(ax_a, acf(resid.to_numpy(), nlags), _n_obs(resid), f"ACF dos resíduos — {nome}")
+    fig.suptitle(f"Resíduos SARIMA — {nome}", fontsize=14, fontweight="bold")
+    _salvar(fig, salvar)
+    return fig
+
 def resumo_zeros(df: pd.DataFrame) -> pd.DataFrame:
     linhas = []
     for col in df.columns:
