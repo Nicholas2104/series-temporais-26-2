@@ -103,9 +103,7 @@ def test_prever_sarima_so_usa_historico_e_nao_negativo():
 
 
 def test_prever_sarima_nao_convergente_levanta(monkeypatch):
-    class Falso:
-        mle_retvals = {"converged": False}
-    monkeypatch.setattr(sarima, "_ajuste_bruto", lambda *a, **k: Falso())
+    monkeypatch.setattr(sarima, "_ajuste_bruto", lambda *a, **k: _res_falso(convergiu=False))
     y = _sarima_simulada(n=100)
     with pytest.raises(RuntimeError):
         sarima.prever_sarima(y, None, pd.date_range("2020-01-01", periods=3), "s", (1, 0, 0), (0, 1, 1, 7))
@@ -137,9 +135,9 @@ def test_tabela_coef_com_ajuste_real():
     assert t["ep"].notna().all()
 
 
-def _res_falso(llf=-1000.0, aic=2010.0, bse=(0.1, 0.2, 5.0), convergiu=True):
+def _res_falso(llf=-1000.0, aic=2010.0, bse=(0.1, 0.2, 5.0), convergiu=True, params=(0.5, -0.3, 100.0)):
     return SimpleNamespace(mle_retvals={"converged": convergiu}, llf=llf, aic=aic,
-                           bse=np.asarray(bse, dtype=float))
+                           bse=np.asarray(bse, dtype=float), params=np.asarray(params, dtype=float))
 
 
 def test_problema_ajuste_detecta_degenerados():
@@ -162,3 +160,49 @@ def test_ajustar_rejeita_ajuste_degenerado(monkeypatch):
     monkeypatch.setattr(sarima, "_ajustar_com_retry", lambda y, o, s: _res_falso(llf=0.0, aic=16.0))
     with pytest.raises(RuntimeError):
         sarima.ajustar(np.zeros(100), (1, 0, 0), (0, 1, 1, 7))
+
+
+def test_problema_ajuste_detecta_erro_padrao_relativo_degenerado():
+    # sigma2 = 99493 com erro-padrão 6e-7 (relativo 1e-11): hessiana singular
+    assert sarima.problema_ajuste(_res_falso(bse=(0.1, 0.2, 6e-7), params=(0.5, -0.3, 99493.0))) != ""
+
+
+def test_escada_tenta_nelder_mead_quando_lbfgs_falha(monkeypatch):
+    chamadas = []
+
+    def falso(y, ordem, sazonal, maxiter, metodo="lbfgs", inicio=None):
+        chamadas.append((metodo, maxiter, inicio is not None))
+        if metodo == "lbfgs" and inicio is None:
+            if maxiter == 200:
+                raise np.linalg.LinAlgError("LU decomposition error.")
+            return _res_falso(convergiu=False)
+        return _res_falso()
+
+    monkeypatch.setattr(sarima, "_ajuste_bruto", falso)
+    res = sarima.ajustar(np.zeros(50), (1, 0, 0), (0, 1, 1, 7))
+    assert sarima.problema_ajuste(res) == ""
+    assert [c[0] for c in chamadas] == ["lbfgs", "lbfgs", "nm"]
+
+
+def test_escada_esgotada_levanta(monkeypatch):
+    monkeypatch.setattr(sarima, "_ajuste_bruto", lambda *a, **k: _res_falso(convergiu=False))
+    with pytest.raises(RuntimeError):
+        sarima.ajustar(np.zeros(50), (1, 0, 0), (0, 1, 1, 7))
+
+
+def test_ordem_backtestavel_cai_para_a_proxima_ordem(monkeypatch):
+    y = pd.Series(np.arange(900.0), index=pd.date_range("2013-09-01", periods=900, freq="D"))
+    origens = pd.DatetimeIndex([y.index[-60], y.index[-30]])
+    tab = pd.DataFrame({"p": [2, 1, 0], "d": 0, "q": 0, "P": 0, "D": 1, "Q": 1,
+                        "aic": [10.0, 20.0, 30.0], "convergiu": True, "valido": True,
+                        "motivo": "", "erro": "", "aviso": ""})
+
+    def falso(y_, ordem, sazonal):
+        if ordem[0] == 2 and y_.index[-1] == origens[1]:
+            raise RuntimeError("não convergiu")
+        return _res_falso()
+
+    monkeypatch.setattr(sarima, "ajustar", falso)
+    linha, tentativas = sarima.ordem_backtestavel(y, tab, origens=origens, h=28)
+    assert int(linha["p"]) == 1
+    assert tentativas[0]["falhou_em"] == str(origens[1].date()) and tentativas[1]["falhou_em"] is None

@@ -21,7 +21,7 @@ from .config import PERIODO, RESULTADOS
 from .dados import SERIES, carregar_covariaveis, carregar_split
 from .features import (BLOCOS, CONJUNTOS, ESTRATEGIAS, JANELAS, matriz_futura_direta, preparar,
                        prever_tabular)
-from .sarima import _convergiu, ljungbox, problema_ajuste, residuos_uteis
+from .sarima import escada, ljungbox, problema_ajuste, residuos_uteis
 
 CLASSE = "linear"
 ALPHAS = np.logspace(-3, 3, 13)
@@ -59,18 +59,16 @@ def _exog_fit(ctx):
     return X.loc[:, X.nunique() > 1]
 
 
-def _ajuste_sarimax(y, X, ordem, sazonal, maxiter):
+def _ajuste_sarimax(y, X, ordem, sazonal, maxiter, metodo="lbfgs", inicio=None):
     m = SARIMAX(np.asarray(y, dtype=float), exog=np.asarray(X, dtype=float), order=tuple(ordem),
                 seasonal_order=tuple(sazonal), trend="n", enforce_stationarity=True,
                 enforce_invertibility=True)
-    return m.fit(disp=False, maxiter=maxiter)
+    return m.fit(disp=False, maxiter=maxiter, method=metodo, start_params=inicio)
 
 
 def ajustar_sarimax(y, X, ordem, sazonal):
-    """Mesma regra de `sarima.ajustar`: maxiter 200 -> 1000; RuntimeError se inválido."""
-    res = _ajuste_sarimax(y, X, ordem, sazonal, 200)
-    if not _convergiu(res):
-        res = _ajuste_sarimax(y, X, ordem, sazonal, 1000)
+    """Mesma regra de `sarima.ajustar`: escada de otimizadores; RuntimeError se inválido."""
+    res = escada(lambda maxiter, metodo, inicio: _ajuste_sarimax(y, X, ordem, sazonal, maxiter, metodo, inicio))
     motivo = problema_ajuste(res)
     if motivo:
         raise RuntimeError(f"SARIMAX{tuple(ordem)}x{tuple(sazonal)} inválido: {motivo}")

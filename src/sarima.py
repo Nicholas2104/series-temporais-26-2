@@ -16,13 +16,14 @@ from statsmodels.tsa.statespace.sarimax import SARIMAX
 from statsmodels.tsa.stattools import adfuller, kpss
 
 from . import baselines
-from .backtest import Candidato, rodar
-from .config import PERIODO, RESULTADOS
+from .backtest import Candidato, janelas, rodar
+from .config import H, ORIGENS, PERIODO, RESULTADOS
 from .dados import SERIES, carregar_covariaveis, carregar_split
 from .diagnostico import figura_diferenciada, figura_residuos
 
 ERROS_AJUSTE = (ValueError, np.linalg.LinAlgError, RuntimeError)
 LIMIAR_UNIDADE = 0.95
+LIMIAR_EP_RELATIVO = 1e-6
 LAGS_LB = [14, 21, 28]  # lag 7 ficaria sem graus de liberdade com até 10 coeficientes
 COLUNAS_GRADE = ["p", "d", "q", "P", "D", "Q", "aic", "convergiu", "valido", "motivo", "erro", "aviso"]
 
@@ -58,10 +59,10 @@ def decidir_d(y, m: int = PERIODO) -> dict:
 
 # ---------------------------------------------------------------- ajuste
 
-def _ajuste_bruto(y, ordem, sazonal, maxiter):
+def _ajuste_bruto(y, ordem, sazonal, maxiter, metodo="lbfgs", inicio=None):
     modelo = SARIMAX(np.asarray(y, dtype=float), order=tuple(ordem), seasonal_order=tuple(sazonal),
                      trend="n", enforce_stationarity=True, enforce_invertibility=True)
-    return modelo.fit(disp=False, maxiter=maxiter)
+    return modelo.fit(disp=False, maxiter=maxiter, method=metodo, start_params=inicio)
 
 
 def _convergiu(res) -> bool:
@@ -82,18 +83,46 @@ def problema_ajuste(res) -> str:
     bse = np.asarray(res.bse, dtype=float)
     if not (np.isfinite(bse).all() and (bse > 0).all()):
         return "erro-padrão não finito ou não positivo"
+    valores = np.abs(np.asarray(res.params, dtype=float))
+    if ((bse / np.where(valores > 0, valores, np.inf)) < LIMIAR_EP_RELATIVO).any():
+        return "erro-padrão degenerado (relativo < 1e-6: hessiana singular)"
     return ""
 
 
-def _ajustar_com_retry(y, ordem, sazonal):
-    res = _ajuste_bruto(y, ordem, sazonal, 200)
-    if not _convergiu(res):
-        res = _ajuste_bruto(y, ordem, sazonal, 1000)
+# escada de otimizadores ("restrições ligadas, com mais iterações")
+ESCADA = [(200, "lbfgs"), (1000, "lbfgs"), (5000, "nm")]
+
+
+def escada(ajuste):
+    """Tenta L-BFGS 200 -> L-BFGS 1000 -> Nelder-Mead 5000 (+ L-BFGS a partir dele).
+
+    `ajuste(maxiter, metodo, inicio)` devolve um resultado do statsmodels. Retorna o
+    primeiro ajuste válido; se nenhum for, devolve o último (inválido) para o chamador
+    registrar o motivo. Erros numéricos de uma tentativa passam para a próxima.
+    """
+    res, ultimo_erro = None, None
+    for maxiter, metodo in ESCADA:
+        try:
+            res = ajuste(maxiter, metodo, None)
+            if problema_ajuste(res) == "":
+                return res
+            if metodo == "nm":  # polimento: L-BFGS partindo do ponto do Nelder-Mead
+                res = ajuste(1000, "lbfgs", np.asarray(res.params, dtype=float))
+                if problema_ajuste(res) == "":
+                    return res
+        except ERROS_AJUSTE as e:
+            ultimo_erro = e
+    if res is None:
+        raise ultimo_erro
     return res
 
 
+def _ajustar_com_retry(y, ordem, sazonal):
+    return escada(lambda maxiter, metodo, inicio: _ajuste_bruto(y, ordem, sazonal, maxiter, metodo, inicio))
+
+
 def ajustar(y, ordem, sazonal):
-    """Ajusta com retry (200 -> 1000 iterações); levanta RuntimeError se não convergir."""
+    """Ajusta com a escada de otimizadores; RuntimeError se nenhum ajuste for válido."""
     res = _ajustar_com_retry(y, ordem, sazonal)
     motivo = problema_ajuste(res)
     if motivo:
@@ -127,6 +156,29 @@ def grade(y, d: int, D: int = 1, m: int = PERIODO, p_max: int = 3, q_max: int = 
     linhas = Parallel(n_jobs=n_jobs)(
         delayed(_linha_grade)(y, p, d, q, P, D, Q, m) for p, q, P, Q in combos)
     return pd.DataFrame(linhas, columns=COLUNAS_GRADE)
+
+
+def ordem_backtestavel(y, tab: pd.DataFrame, origens=ORIGENS, h: int = H, max_tentativas: int = 10):
+    """Regra declarada: a ordem publicada é a de menor AIC (entre as válidas) que também
+    ajusta de forma válida em TODAS as origens do backtest; se a primeira falhar em
+    alguma origem, cai para a próxima do ranking de AIC. Devolve (linha, tentativas)."""
+    y = pd.Series(y)
+    ok = tab[tab["valido"].astype(bool) & tab["aic"].notna()].sort_values("aic")
+    tentativas = []
+    for _, linha in ok.head(max_tentativas).iterrows():
+        ordem = [int(linha["p"]), int(linha["d"]), int(linha["q"])]
+        sazonal = [int(linha["P"]), int(linha["D"]), int(linha["Q"]), PERIODO]
+        falhou = None
+        for origem, hist, _ in janelas(y, origens, h):
+            try:
+                ajustar(hist, ordem, sazonal)
+            except ERROS_AJUSTE:
+                falhou = str(pd.Timestamp(origem).date())
+                break
+        tentativas.append({"ordem": ordem, "sazonal": sazonal, "aic": float(linha["aic"]), "falhou_em": falhou})
+        if falhou is None:
+            return linha, tentativas
+    raise ValueError(f"nenhuma das {len(tentativas)} melhores ordens ajusta em todas as origens")
 
 
 def escolher(tab: pd.DataFrame) -> pd.Series:
@@ -195,10 +247,13 @@ def estagio(n_jobs: int) -> None:
 
         tab = grade(y, d=d, n_jobs=n_jobs)
         aics.append(tab.assign(series=serie)[["series", *COLUNAS_GRADE[:-1]]])
-        venc = escolher(tab)
+        melhor_aic = escolher(tab)
+        venc, tentativas = ordem_backtestavel(y, tab)
         p, q, P, Q = (int(venc[c]) for c in ("p", "q", "P", "Q"))
         ordem, sazonal = [p, d, q], [P, 1, Q, PERIODO]
-        ordens[serie] = {"ordem": ordem, "sazonal": sazonal, "aic": float(venc["aic"])}
+        ordens[serie] = {"ordem": ordem, "sazonal": sazonal, "aic": float(venc["aic"]),
+                         "ordem_menor_aic": [int(melhor_aic[c]) for c in ("p", "d", "q", "P", "D", "Q")],
+                         "tentativas": tentativas}
 
         res = ajustar(y, ordem, sazonal)
         coefs.append(tabela_coef(res).assign(series=serie))
@@ -222,5 +277,6 @@ def estagio(n_jobs: int) -> None:
 
     naive = Candidato("naive_sazonal", "naive_sazonal", {}, prever_naive_sazonal)
     arquivo = RESULTADOS / "backtest_sarima.csv"
+    arquivo.unlink(missing_ok=True)  # a ordem pode mudar entre execuções; o cache é por nome
     for serie in SERIES:
         rodar([candidatos[serie], naive], treino, cov, [serie], arquivo, n_jobs=n_jobs)
