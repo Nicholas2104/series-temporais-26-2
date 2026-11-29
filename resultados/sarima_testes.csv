@@ -1,0 +1,4 @@
+series,adf_stat,adf_p,kpss_stat,kpss_p,aviso,veredito,d
+store_total,-19.239649618007405,0.0,0.00830545920139634,0.1,The test statistic is outside of the range of p-values available in the look-up table. The actual p-value is greater than the p-value returned.,ADF rejeita raiz unitária e KPSS não rejeita estacionariedade: estacionária,0
+FOODS,-18.701918572399105,2.0367299398549337e-30,0.009371344736920376,0.1,The test statistic is outside of the range of p-values available in the look-up table. The actual p-value is greater than the p-value returned.,ADF rejeita raiz unitária e KPSS não rejeita estacionariedade: estacionária,0
+HOBBIES,-15.069438727156205,8.768279794991207e-28,0.006347270433844438,0.1,The test statistic is outside of the range of p-values available in the look-up table. The actual p-value is greater than the p-value returned.,ADF rejeita raiz unitária e KPSS não rejeita estacionariedade: estacionária,0

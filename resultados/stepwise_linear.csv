@@ -1,0 +1,15 @@
+series,passo,bloco_adicionado,blocos,media
+store_total,0,dow,dow,0.8855597791022624
+store_total,1,feriado,dow+feriado,0.8162030379114967
+store_total,2,lags,dow+feriado+lags,0.7369051835928879
+store_total,3,fourier,dow+feriado+fourier+lags,0.7353322777067745
+store_total,4,preco,dow+feriado+fourier+lags+preco,0.733651103342492
+FOODS,0,dow,dow,0.9617656543821924
+FOODS,1,medias_lag,dow+medias_lag,0.8122088171986961
+FOODS,2,feriado,dow+feriado+medias_lag,0.7260906087723553
+FOODS,3,lags,dow+feriado+lags+medias_lag,0.7126336235812516
+HOBBIES,0,dow,dow,0.8053523576012753
+HOBBIES,1,medias_lag,dow+medias_lag,0.745945603626694
+HOBBIES,2,feriado,dow+feriado+medias_lag,0.7183985615223503
+HOBBIES,3,fourier,dow+feriado+fourier+medias_lag,0.709701256828784
+HOBBIES,4,preco,dow+feriado+fourier+medias_lag+preco,0.6990948541181169
