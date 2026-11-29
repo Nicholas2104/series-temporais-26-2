@@ -1,51 +1,100 @@
+"""Árvores (DecisionTree, RandomForest, GradientBoosting) na Tarefa 3.
+
+Conjunto de colunas D, estratégias direta/recursiva e janelas 365/730/tudo, via
+`features.prever_tabular`. Cada família entra com a grade e com o padrão da biblioteca.
+"""
 import itertools
+from functools import partial
+
 import numpy as np
-import pandas as pd
+from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.tree import DecisionTreeRegressor
-from .dados import carregar_split, SERIES
-from .linear import carregar_covariaveis, montar_features, JANELA, ORIGENS_SELECAO
-from .metricas import mase
 
-MAX_DEPTH = 8
-MIN_FOLHA = 1
+from .backtest import Candidato, resumo, rodar, vencedor
+from .config import RESULTADOS
+from .dados import SERIES, carregar_covariaveis, carregar_split
+from .features import CONJUNTOS, ESTRATEGIAS, JANELAS, prever_tabular
 
-
-def ajustar_e_prever(y_treino, datas_prev, cov, serie, max_depth=MAX_DEPTH, min_folha=MIN_FOLHA):
-    y = y_treino.iloc[-JANELA:]
-    t0 = y.index[0]
-    X = montar_features(y.index, cov, serie, t0, preco_media=0, preco_desvio=1)
-    X_prev = montar_features(datas_prev, cov, serie, t0, preco_media=0, preco_desvio=1)
-    m = DecisionTreeRegressor(max_depth=max_depth, min_samples_leaf=min_folha, random_state=0)
-    return np.clip(m.fit(X, y).predict(X_prev), 0, None)
-
-
-def arvore_forecast(treino, datas_prev, serie):
-    return ajustar_e_prever(treino[serie], datas_prev, carregar_covariaveis(), serie)
+CLASSE = "arvore"
+PROFUNDIDADES = {"dt": (4, 8, None), "rf": (4, 8, None), "gb": (2, 3, 5)}
+N_ARVORES = (100, 300, 600)
+FOLHAS = (1, 5, 20)
+TAXA_GB = 0.05
+_MODELOS = {"dt": DecisionTreeRegressor, "rf": RandomForestRegressor, "gb": GradientBoostingRegressor}
+# hiperparâmetros que a grade fixa e que coincidem com o padrão da biblioteca
+_PADRAO_COINCIDE = {
+    "dt": {"max_depth": None, "min_samples_leaf": 1},
+    "rf": {"n_estimators": 100, "max_depth": None, "min_samples_leaf": 1},
+}
 
 
-def selecionar(h=28):
+def _criar_modelo(familia: str, **hiper):
+    """Fábrica de módulo (picklável via partial); RF fica com n_jobs=1 (paralelismo é nos candidatos)."""
+    if familia == "rf":
+        hiper = {"n_jobs": 1, **hiper}
+    return _MODELOS[familia](random_state=0, **hiper)
+
+
+def prever_arvore(y_hist, cov, datas_prev, serie, familia, estrategia, janela, padrao=False, **hiper):
+    fabrica = partial(_criar_modelo, familia, **hiper)
+    return prever_tabular(fabrica, y_hist, cov, datas_prev, serie, CONJUNTOS["D"], estrategia, janela)
+
+
+def prever_config(params: dict, y_hist, cov, datas_prev, serie) -> np.ndarray:
+    """Reajusta uma configuração vencedora (params do backtest) e prevê datas_prev."""
+    return prever_arvore(y_hist, cov, datas_prev, serie, **params)
+
+
+def _grade(familia: str):
+    d = PROFUNDIDADES[familia]
+    if familia == "dt":
+        for p, f in itertools.product(d, FOLHAS):
+            yield {"max_depth": p, "min_samples_leaf": f}
+    else:
+        extra = {"learning_rate": TAXA_GB} if familia == "gb" else {}
+        for n, p, f in itertools.product(N_ARVORES, d, FOLHAS):
+            yield {"n_estimators": n, "max_depth": p, "min_samples_leaf": f, **extra}
+
+
+def _nome(familia, estrategia, janela, hiper, padrao) -> str:
+    partes = [familia, estrategia]
+    if "n_estimators" in hiper:
+        partes.append(f"n{hiper['n_estimators']}")
+    if "max_depth" in hiper:
+        partes.append(f"d{hiper['max_depth']}")
+    if "min_samples_leaf" in hiper:
+        partes.append(f"f{hiper['min_samples_leaf']}")
+    partes.append("j" + ("tudo" if janela is None else str(janela)))
+    nome = "_".join(partes)
+    return nome + "_padrao" if padrao else nome
+
+
+def candidatos() -> list[Candidato]:
+    lista = []
+    for familia in ("dt", "rf", "gb"):
+        for estrategia, janela in itertools.product(ESTRATEGIAS, JANELAS):
+            configs = [(h, h_eh_padrao(familia, h)) for h in _grade(familia)]
+            if familia == "gb":
+                configs.append(({}, True))  # padrão da biblioteca (lr 0.1) é candidato à parte
+            for hiper, padrao in configs:
+                params = {"familia": familia, "estrategia": estrategia, "janela": janela, **hiper}
+                if padrao:
+                    params["padrao"] = True
+                lista.append(Candidato(CLASSE, _nome(familia, estrategia, janela, hiper, padrao),
+                                       params, prever_arvore))
+    return lista
+
+
+def h_eh_padrao(familia: str, hiper: dict) -> bool:
+    ref = _PADRAO_COINCIDE.get(familia)
+    return ref is not None and all(hiper[k] == v for k, v in ref.items())
+
+
+def estagio(n_jobs: int) -> None:
     treino, _ = carregar_split()
     cov = carregar_covariaveis()
-
-    linhas = []
-    for max_depth, min_folha in itertools.product([4, 6, 8, 10, None], [1, 3, 7, 14]):
-        erros = {s: [] for s in SERIES}
-
-        for o in ORIGENS_SELECAO:
-            a = treino.loc[:o]
-            b = treino.loc[o + pd.Timedelta(days=1): o + pd.Timedelta(days=h)]
-            for s in SERIES:
-                yhat = ajustar_e_prever(a[s], b.index, cov, s, max_depth, min_folha)
-                erros[s].append(mase(b[s], yhat, a[s]))
-
-        linha = {"max_depth": max_depth or "sem limite", "min_folha": min_folha}
-        linha.update({s: round(float(np.mean(v)), 3) for s, v in erros.items()})
-        linhas.append(linha)
-
-    df = pd.DataFrame(linhas)
-    df["media"] = df[SERIES].mean(axis=1).round(3)
-    return df.sort_values("media")
-
-
-if __name__ == "__main__":
-    print(selecionar().to_string(index=False))
+    df = rodar(candidatos(), treino, cov, SERIES, RESULTADOS / "backtest_arvore.csv", n_jobs)
+    res = resumo(df)
+    for serie in SERIES:
+        v = vencedor(res, serie, CLASSE)
+        print(f"{serie}: {v['candidato']} MASE={v['media']:.4f} ± {v['ep']:.4f}")
