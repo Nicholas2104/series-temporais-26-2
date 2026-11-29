@@ -1,4 +1,4 @@
-# Tasks 1 e 2 - Diagnóstico, baselines, SARIMA e modelos com features
+# A2 - Diagnóstico, SARIMA e modelos com features escolhidos por backtest
 
 **Séries Temporais - FGV EMAp - 2026/2**
 
@@ -9,18 +9,29 @@ Roger Vinícius Pereira Augusto.
 Sofia Azeredo de Moura Monteiro.
 Vinício Vasconcelos Muniz Deusdará.
 
-## Como rodar
+O projeto foi refeito a partir do checklist da A2. O relatório está em [`relatorio.ipynb`](relatorio.ipynb); o das Tasks 1 e 2, como foi entregue, está em [`entregas_anteriores/`](entregas_anteriores/).
 
+## Como rodar
 
 ```bash
 python -m pip install -r requirements.txt && python main.py
 ```
 
-O comando lê `dados/`, gera as figuras de diagnóstico em `figuras/` e grava `previsoes_validacao.csv` e `metricas.csv` na raiz
+`main.py` lê as escolhas em [`resultados/escolhas.json`](resultados/escolhas.json), ajusta os modelos escolhidos só no treino e grava `previsoes_validacao.csv` e `metricas.csv` na raiz, além das figuras de diagnóstico em `figuras/`. Leva cerca de 1 minuto.
 
-Para conferir a entrega com o script de correção:
+O pipeline tem dois estágios:
+
+| Comando | O que faz | Tempo |
+|---------|-----------|-------|
+| `python selecao.py tudo` | escolhe tudo no backtest de 8 origens dentro do treino e grava as tabelas em `resultados/` (estágios `sarima`, `linear`, `arvore`, `rede`, `campeao`, também rodáveis um a um) | várias horas de CPU (a grade da rede domina) |
+| `python main.py` | ajusta os vencedores no treino completo e só **publica** a validação | ~1 min |
+
+As tabelas de `resultados/` estão versionadas, então `python main.py` sozinho reproduz `metricas.csv`. Os resultados ficam em cache por linha: se `selecao.py` for interrompido, a próxima execução continua de onde parou.
+
+Testes e conferência da entrega:
 
 ```bash
+python -m pytest
 python checks/check_task1.py --submission .
 python checks/check_task2.py --submission .
 ```
@@ -29,48 +40,71 @@ python checks/check_task2.py --submission .
 
 | Arquivo | Período | Uso |
 |---------|---------|-----|
-| `dados/treino.csv` | 2011-01-29 a 2016-03-27 | ajuste dos modelos |
-| `dados/validacao.csv` | 2016-03-28 a 2016-04-24 | avaliação (horizonte de 28 dias) |
-| `dados/holdout_datas.csv` | 2016-04-25 a 2016-05-22 | só datas, não usado nesta Task |
+| `dados/treino.csv` | 2011-01-29 a 2016-03-27 | ajuste e backtest (todas as escolhas) |
+| `dados/validacao.csv` | 2016-03-28 a 2016-04-24 | só publicação das métricas (28 dias) |
+| `dados/holdout_datas.csv` | 2016-04-25 a 2016-05-22 | só datas, fora desta entrega |
+| `dados/covariaveis.csv` | 2011-01-29 a 2016-05-22 | SNAP, eventos e preço semanal |
 
-Os modelos são ajustados só no treino. A validação entra apenas no cálculo das métricas
+## Como as escolhas são feitas
 
-## Modelos
+- **Backtest:** 8 origens a cada 14 dias, de 2015-11-22 a 2016-02-28, cada uma prevendo 28 dias. A última janela termina em 2016-03-27. Em cada origem o modelo é reajustado só com y até a origem. A métrica é o MASE médio nas 8 origens; se a diferença entre o 1º e o 2º for menor que o erro-padrão do 1º, o texto fala em empate.
+- **Cada série escolhe sozinha.** Nenhum hiperparâmetro é escolhido pela média das três séries.
+- **A validação só publica.** Nenhuma tabela de escolha usa os 28 dias de validação.
 
-- **Baselines:** `media`, `naive` (último valor), `naive_sazonal` (repete a última semana, m = 7) e `drift`
-- **SARIMA(1,0,0)(0,1,1)₇:** uma diferença sazonal semanal, AR(1) e MA sazonal(1), implementado em [`src/sarima.py`](src/sarima.py). Os coeficientes são estimados por grid search minimizando a soma dos quadrados dos resíduos
-- **Linear (Task 2):** regressão por mínimos quadrados, um ajuste por série, estratégia direta, em [`src/linear.py`](src/linear.py). Colunas: dia da semana, Natal e véspera, 3 pares de Fourier anuais, `snap_CA`, indicador de evento e preço da série padronizado com média e desvio do treino. Janela de 365 dias, K = 3 e sem tendência, escolhidos em origens dentro do treino (`python -m src.linear`)
-- **Árvore (Task 2):** árvore de regressão do scikit-learn, um ajuste por série, estratégia direta, em [`src/arvore.py`](src/arvore.py). Usa as mesmas colunas e a mesma janela de 365 dias do linear, com o preço sem padronizar. Profundidade máxima 8 e no mínimo uma observação por folha, escolhidos nas mesmas origens do linear (`python -m src.arvore`)
-- **Rede (Task 2):** MLP do scikit-learn (`MLPRegressor`, solver L-BFGS), um ajuste por série, estratégia direta, em [`src/rede.py`](src/rede.py). Usa as mesmas colunas do linear, com X e y padronizados pela média e desvio da janela de treino, e a previsão é a média de cinco sementes. Janela de 730 dias, uma camada oculta de 16 neurônios e `alpha` = 10, escolhidos nas mesmas origens do linear (`python -m src.rede`, leva ~10 min)
+## Modelos (vencedores no backtest)
 
-## Métricas
+- **Baselines:** `media`, `naive`, `naive_sazonal` (m = 7) e `drift`, em [`src/baselines.py`](src/baselines.py).
+- **SARIMA** ([`src/sarima.py`](src/sarima.py)): D = 1 pelo diagnóstico; d = 0 pela regra ADF + KPSS em ∇7 y, declarada antes do AIC. A ordem é escolhida pelo menor AIC numa grade de 144 ordens com d e D fixos, entre ajustes válidos (restrições ligadas, escada de otimizadores, ajustes degenerados descartados). Ordens publicadas: `store_total` (3,0,3)(1,1,1)₇, `FOODS` (2,0,2)(1,1,2)₇, `HOBBIES` (3,0,1)(2,1,1)₇.
+- **Linear** ([`src/linear.py`](src/linear.py)): OLS direto e recursivo com 4 conjuntos de colunas, stepwise por blocos, Ridge e Lasso (alpha no backtest, colunas padronizadas) e SARIMAX. Vence o **stepwise recursivo** nas três séries.
+- **Árvore** ([`src/arvore.py`](src/arvore.py)): DecisionTree, RandomForest e GradientBoosting, incluindo o padrão da biblioteca; varre número de árvores, profundidade e mínimo por folha. Vence o **GradientBoosting** nas três séries: direto em `store_total` e `FOODS`, recursivo em `HOBBIES`.
+- **Rede** ([`src/rede.py`](src/rede.py)): MLP e as sequenciais LSTM e GRU na mesma grade; épocas {50, 100, 200}, média de 3 sementes. Vence o **MLP recursivo** nas três séries.
 
-MAE, RMSE e MASE nos 28 dias de validação. O MASE usa como escala o MAE in-sample do naive sazonal (m = 7) no treino
+Detalhes e tabelas completas: [`relatorio.ipynb`](relatorio.ipynb) e [`resultados/`](resultados/).
 
-| Série | Melhor baseline (MASE) | SARIMA (MASE) | Linear (MASE) | Árvore (MASE) | Rede (MASE) |
-|-------|------------------------|---------------|---------------|---------------|-------------|
-| `store_total` | naive_sazonal (1,056) | 0,724 | 0,441 | 0,646 | **0,408** |
-| `FOODS` | naive_sazonal (1,005) | 0,622 | 0,564 | 0,582 | **0,346** |
-| `HOBBIES` | naive_sazonal (1,120) | 0,864 | 0,816 | 0,970 | **0,805** |
+## Resultados
 
-O SARIMA supera os quatro baselines nas três séries. O linear supera o naive sazonal e o SARIMA nas três séries, em MAE, RMSE e MASE. A árvore supera o naive sazonal nas três séries e métricas e o SARIMA em `store_total` e `FOODS` no MAE e no MASE (no RMSE as duas quase empatam), mas perde para o SARIMA nas três métricas em `HOBBIES` e fica atrás do linear nas três séries. A rede tem o menor MAE e MASE nas três séries e o menor RMSE em `store_total` e `FOODS`. O ganho sobre o linear é grande em `FOODS` e pequeno em `HOBBIES` (MASE 0,805 contra 0,816), onde o linear ainda tem RMSE menor (86,8 contra 89,9). Os valores completos estão em [`metricas.csv`](metricas.csv)
+MASE médio no backtest (escolha) e MASE na validação (publicação). O campeão de cada série vem do backtest.
+
+| Série | Naive sazonal | SARIMA | Linear | Árvore | Rede | Campeão (backtest) |
+|-------|---------------|--------|--------|--------|------|---------------------|
+| `store_total` backtest | 1,029 | 0,962 | 0,734 | 0,617 | **0,593** | rede (empate com a árvore) |
+| `store_total` validação | 1,056 | 0,724 | 0,551 | 0,480 | 0,515 | |
+| `FOODS` backtest | 0,981 | 0,878 | 0,713 | 0,681 | **0,547** | rede |
+| `FOODS` validação | 1,005 | 0,540 | 0,439 | 0,472 | 0,590 | |
+| `HOBBIES` backtest | 0,917 | 0,769 | **0,699** | 0,701 | 0,712 | linear (empate com árvore e rede) |
+| `HOBBIES` validação | 1,120 | 0,828 | 0,904 | 0,917 | 0,934 | |
+
+- **Contra o naive sazonal:** nenhum modelo perde, em nenhuma série e em nenhuma métrica.
+- **Contra o SARIMA, na validação:**
+  - em `FOODS`, a rede perde para o SARIMA nas três métricas;
+  - em `HOBBIES`, linear, árvore e rede perdem para o SARIMA nas três métricas.
+- **A ordem dos modelos na validação difere da do backtest**, e isso não troca a escolha (relatório, seção 5).
+- Valores completos em [`metricas.csv`](metricas.csv).
 
 ## Estrutura
 
 ```
-main.py              # pipeline completo (diagnóstico, previsões, métricas)
-relatorio.ipynb      # relatório com o diagnóstico das séries
+selecao.py           # estágio 1: escolhas no backtest -> resultados/
+main.py              # estágio 2: ajusta os vencedores e publica a validação
+relatorio.ipynb      # relatório
 src/
-  config.py          # período sazonal (7)
-  dados.py           # leitura e checagem do split
-  diagnostico.py     # ACF, PACF e figuras
+  config.py          # período, horizonte, origens, sementes
+  dados.py           # leitura do split e das covariáveis
+  backtest.py        # backtest multi-origem, cache, resumo, vencedor e empate
+  features.py        # blocos de colunas; previsão direta e recursiva
+  diagnostico.py     # ACF, PACF e figuras de diagnóstico e resíduos
   baselines.py       # média, naive, naive sazonal, drift
-  sarima.py          # SARIMA(1,0,0)(0,1,1)7
-  linear.py          # regressão linear com features (Task 2)
-  arvore.py          # árvore de regressão (Task 2)
-  rede.py            # rede neural MLP (Task 2)
+  sarima.py          # regra do d, grade por AIC, validade dos ajustes, Ljung-Box
+  linear.py          # OLS, stepwise, Ridge, Lasso, SARIMAX
+  arvore.py          # DecisionTree, RandomForest, GradientBoosting
+  rede.py            # MLP, LSTM, GRU
+  campeao.py         # vencedor de cada classe e campeão por série
+  figuras.py         # tabelas e figuras do relatório
   metricas.py        # MAE, RMSE, MASE
-figuras/             # série + ACF + PACF de cada série (treino)
-checks/              # script público de correção
+tests/               # pytest (vazamento, regras de escolha, formatos)
+resultados/          # tabelas do backtest e escolhas (versionadas)
+figuras/             # figuras de diagnóstico, diferenciação e resíduos
+entregas_anteriores/ # relatório das Tasks 1 e 2, como entregue
+checks/              # scripts públicos de correção
 AI_USAGE.md          # uso de IA generativa
 ```
