@@ -4,10 +4,17 @@ Os hiperparâmetros vêm de `resultados/escolhas.json` (gerado por `python selec
 com base apenas no backtest dentro do treino). Aqui nada é escolhido: a validação só é
 usada para PUBLICAR o desempenho. Todos os ajustes usam apenas o treino (até 2016-03-27).
 """
-import json
-from pathlib import Path
+import os
 
-import pandas as pd
+# BLAS com 1 thread: o número de threads muda a ordem das somas em ponto flutuante e,
+# com ela, o caminho do otimizador do SARIMA; fixar deixa metricas.csv reproduzível.
+for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import pandas as pd  # noqa: E402
 
 from src import arvore, linear, rede
 from src.baselines import get_baseline
