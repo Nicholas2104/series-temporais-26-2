@@ -76,6 +76,10 @@ As mesmas da Task 1 (ChatGPT, Claude e Gemini) e, na rede, o agente do Cursor de
 
 Após implementarmos o modelo linear, a IA apontou que não tínhamos costurado tudo dentro do `main.py` e que o formato não estava de acordo com o pedido no trabalho.
 
+### Árvore de regressão
+
+A IA alertou sobre a importância de adicionar uma função de seleção na árvore, como a do linear, para justificar a escolha dos parâmetros. (Este parágrafo estava na seção da Task 1 e foi apagado por engano no commit da rede; voltou aqui, na seção da Task 2.)
+
 ## Erros da IA que o grupo corrigiu
 
 ### Ressalva sem medida
@@ -89,3 +93,40 @@ Ao registrar a rede, a IA acrescentou o Cursor à lista de ferramentas da Task 1
 ## Responsabilidade
 
 O grupo responde por tudo o que foi entregue na Task 2, inclusive pelo código e pelos textos escritos com ajuda de IA. A escolha das colunas, da estratégia direta e dos hiperparâmetros, a conferência de que nada da validação entrou no ajuste e as comparações com o naive sazonal e o SARIMA foram revisadas e executadas localmente pelos integrantes antes da entrega.
+
+
+---
+
+# A2 — Revisão final pelo checklist
+
+## Ferramentas usadas
+
+Claude Code no terminal, com acesso ao repositório.
+
+## Onde ajudou
+
+- **Leitura do checklist e diagnóstico do repositório:** a IA comparou cada item do `checklist-a2.pdf` com o código e o relatório e listou o que faltava.
+- **Testes:** testes automáticos (`pytest`) escritos antes do código, com foco em vazamento (o modelo só recebe y até a origem; na recursiva só a previsão volta como lag).
+
+## Prompts representativos
+
+1. (rede) "Keep full grid" — depois de a IA mostrar que a grade completa custava ~10–13 horas de CPU.
+2. (árvore) "Add depth 7 for GB" — depois de a IA mostrar que os vencedores estavam na borda da grade de profundidade.
+
+## Erros da IA que o grupo corrigiu
+
+### Ajustes degenerados do SARIMA aceitos como "convergidos"
+
+Na primeira rodada, a seleção por AIC escolheu para `store_total` e `FOODS` ajustes com AIC exatamente 16 (log-verossimilhança 0), erros-padrão NaN ou zero, MA sazonal −2,0 e σ² de 1,8×10⁸. O critério "convergiu" do otimizador não bastava. Descartamos a rodada, passamos a exigir log-verossimilhança finita e não nula e erros-padrão finitos e positivos, e rodamos de novo. Na segunda rodada, o vencedor de `FOODS` ainda tinha erro-padrão relativo de 10⁻¹¹ no σ² (hessiana singular); acrescentamos o limite de 10⁻⁶ para o erro-padrão relativo.
+
+### Frase do relatório que os números não sustentavam
+
+No rascunho da comparação na validação, a IA escreveu que em `FOODS` as três classes superavam o SARIMA no MAE e no MASE. Na conferência com `metricas.csv`, a rede perde para o SARIMA nas três métricas (MAE 202,0 contra 184,7; MASE 0,590 contra 0,540). O texto foi corrigido, e esses números entraram na célula final do relatório, que falha se o texto e os arquivos divergirem.
+
+### Ljung-Box sem graus de liberdade
+
+O teste de Ljung-Box no lag 7 devolvia p = NaN para os SARIMA com até 10 coeficientes, porque os graus de liberdade (7 − p − q − P − Q) ficavam negativos. Os lags passaram a ser 14, 21 e 28.
+
+## Responsabilidade
+
+O grupo responde por tudo o que foi entregue na A2, inclusive pelo código e pelos textos escritos com ajuda de IA. Todas as escolhas de método foram feitas pelo grupo; nenhuma escolha usou os 28 dias de validação. O código foi executado localmente e conferido com os scripts `checks/check_task1.py` e `checks/check_task2.py` antes da entrega.
