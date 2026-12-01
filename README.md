@@ -55,7 +55,7 @@ python checks/check_task2.py --submission .
 
 - **Baselines:** `media`, `naive`, `naive_sazonal` (m = 7) e `drift`, em [`src/baselines.py`](src/baselines.py).
 - **SARIMA** ([`src/sarima.py`](src/sarima.py)): D = 1 pelo diagnóstico; d = 0 pela regra ADF + KPSS em ∇7 y, declarada antes do AIC. A ordem é escolhida pelo menor AIC numa grade de 144 ordens com d e D fixos, entre ajustes válidos (restrições ligadas, escada de otimizadores, ajustes degenerados descartados). Ordens publicadas: `store_total` (3,0,3)(1,1,1)₇, `FOODS` (2,0,2)(1,1,2)₇, `HOBBIES` (3,0,1)(2,1,1)₇.
-- **Linear** ([`src/linear.py`](src/linear.py)): OLS direto e recursivo com 4 conjuntos de colunas, stepwise por blocos, Ridge e Lasso (alpha no backtest, colunas padronizadas) e SARIMAX. Vence o **stepwise recursivo** nas três séries.
+- **Linear** ([`src/linear.py`](src/linear.py)): OLS direto e recursivo com 4 conjuntos de colunas, seleção de blocos por stepwise e por best subset (255 subconjuntos), Ridge e Lasso (alpha no backtest, colunas padronizadas) e SARIMAX. Vence o **OLS recursivo com blocos selecionados** nas três séries (em `FOODS` o best subset acha um conjunto melhor que o do stepwise, dentro do erro-padrão).
 - **Árvore** ([`src/arvore.py`](src/arvore.py)): DecisionTree, RandomForest e GradientBoosting, incluindo o padrão da biblioteca; varre número de árvores, profundidade e mínimo por folha. Vence o **GradientBoosting** nas três séries: direto em `store_total` e `FOODS`, recursivo em `HOBBIES`.
 - **Rede** ([`src/rede.py`](src/rede.py)): MLP e as sequenciais LSTM e GRU na mesma grade; épocas {50, 100, 200}, média de 3 sementes. Vence o **MLP recursivo** nas três séries.
 
@@ -69,8 +69,8 @@ MASE médio no backtest (escolha) e MASE na validação (publicação). O campe�
 |-------|---------------|--------|--------|--------|------|---------------------|
 | `store_total` backtest | 1,029 | 0,962 | 0,734 | 0,617 | **0,593** | rede (empate com a árvore) |
 | `store_total` validação | 1,056 | 0,724 | 0,551 | 0,480 | 0,515 | |
-| `FOODS` backtest | 0,981 | 0,878 | 0,713 | 0,681 | **0,547** | rede |
-| `FOODS` validação | 1,005 | 0,540 | 0,439 | 0,472 | 0,590 | |
+| `FOODS` backtest | 0,981 | 0,878 | 0,704 | 0,681 | **0,547** | rede |
+| `FOODS` validação | 1,005 | 0,540 | 0,458 | 0,472 | 0,590 | |
 | `HOBBIES` backtest | 0,917 | 0,769 | **0,699** | 0,701 | 0,712 | linear (empate com árvore e rede) |
 | `HOBBIES` validação | 1,120 | 0,828 | 0,904 | 0,917 | 0,934 | |
 
@@ -95,7 +95,7 @@ src/
   diagnostico.py     # ACF, PACF e figuras de diagnóstico e resíduos
   baselines.py       # média, naive, naive sazonal, drift
   sarima.py          # regra do d, grade por AIC, validade dos ajustes, Ljung-Box
-  linear.py          # OLS, stepwise, Ridge, Lasso, SARIMAX
+  linear.py          # OLS, stepwise, best subset, Ridge, Lasso, SARIMAX
   arvore.py          # DecisionTree, RandomForest, GradientBoosting
   rede.py            # MLP, LSTM, GRU
   campeao.py         # vencedor de cada classe e campeão por série

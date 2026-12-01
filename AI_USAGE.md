@@ -108,7 +108,7 @@ Claude Code (Anthropic), no terminal, com acesso ao repositório. O agente princ
 - **Leitura do checklist e diagnóstico do repositório:** a IA comparou cada item do `checklist-a2.pdf` com o código e o relatório e listou o que faltava (ACF/PACF só no nível, `d = 1` no texto contra `d = 0` no código, ordem do SARIMA fixada à mão, hiperparâmetros escolhidos pela média das três séries, ausência de Ridge/Lasso, de floresta/boosting e de arquitetura sequencial).
 - **Planejamento:** cada decisão metodológica foi apresentada como pergunta com alternativas e escolhida pelo grupo (origens do backtest, métrica de escolha, regra do `d`, grade do AIC, restrições, estratégias direta e recursiva, conjuntos de colunas, famílias de árvore, arquiteturas da rede, janela como hiperparâmetro, épocas como hiperparâmetro).
 - **SARIMA:** implementação dos testes ADF e KPSS, da grade de 144 ordens por AIC, da escada de otimizadores e da checagem de ajustes degenerados.
-- **Features e classes:** blocos de colunas, previsão direta e recursiva, OLS, stepwise por blocos, Ridge, Lasso, SARIMAX, árvore, floresta, boosting, MLP, LSTM e GRU, todos escolhidos no mesmo backtest de 8 origens.
+- **Features e classes:** blocos de colunas, previsão direta e recursiva, OLS, stepwise e best subset por blocos, Ridge, Lasso, SARIMAX, árvore, floresta, boosting, MLP, LSTM e GRU, todos escolhidos no mesmo backtest de 8 origens.
 - **Testes:** testes automáticos (`pytest`) escritos antes do código, com foco em vazamento (o modelo só recebe y até a origem; na recursiva só a previsão volta como lag).
 
 ## Prompts representativos
