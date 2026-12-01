@@ -100,3 +100,29 @@ def test_stepwise_com_cache_de_outra_serie(tmp_path, monkeypatch):
     linear.stepwise("FOODS", treino, cov, arquivo, "direta", 365, n_jobs=1)
     linhas = linear.stepwise("HOBBIES", treino, cov, arquivo, "direta", 365, n_jobs=1)
     assert linhas[0]["series"] == "HOBBIES" and np.isfinite(linhas[0]["media"])
+
+
+def test_subconjuntos_cobrem_todas_as_combinacoes():
+    subs = linear.subconjuntos()
+    assert len(subs) == 2 ** len(linear.BLOCOS) - 1 == 255
+    assert len(set(subs)) == 255 and all(len(s) >= 1 for s in subs)
+
+
+def test_melhor_subconjunto_acha_snap_e_reusa_o_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(backtest, "ORIGENS", ORIGENS[-2:])
+    # grade reduzida a 3 blocos para o teste ficar leve
+    monkeypatch.setattr(linear, "BLOCOS_SUBSET", ("dow", "snap", "fourier"))
+    cov = carregar_covariaveis()
+    idx = pd.date_range("2014-06-01", "2016-03-27", freq="D")
+    rng = np.random.default_rng(3)
+    y = pd.Series(300 + 40 * np.sin(2 * np.pi * np.arange(len(idx)) / 7)
+                  + 800 * cov["snap_CA"].reindex(idx).fillna(0).to_numpy() + rng.normal(0, 5, len(idx)), index=idx)
+    treino = pd.DataFrame({"FOODS": y})
+    arquivo = tmp_path / "bt.csv"
+    linear.stepwise("FOODS", treino, cov, arquivo, "direta", None, n_jobs=1)
+    tab = linear.melhor_subconjunto("FOODS", treino, cov, arquivo, "direta", None, n_jobs=1)
+    assert len(tab) == 7 and list(tab.columns) == ["series", "blocos", "n_blocos", "media", "ep"]
+    assert "snap" in tab.iloc[0]["blocos"] and tab["media"].is_monotonic_increasing
+    df = pd.read_csv(arquivo)
+    # os subconjuntos que o stepwise já tinha avaliado não são recalculados
+    assert not df.duplicated(["candidato", "series", "origem"]).any()

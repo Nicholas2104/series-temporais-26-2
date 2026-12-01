@@ -28,6 +28,7 @@ ALPHAS = np.logspace(-3, 3, 13)
 MAX_ITER_LASSO = 50_000
 BLOCOS_SARIMAX = ("feriado", "snap", "evento", "preco")
 BLOCO_INICIAL = "dow"
+BLOCOS_SUBSET = BLOCOS  # todos os blocos entram na busca exaustiva
 LAGS_LB_OLS = [7, 14, 28]
 LAGS_LB_SARIMAX = [14, 21, 28]  # lag 7 não tem graus de liberdade com p+q+P+Q > 0
 ARQUIVO_BACKTEST = "backtest_linear.csv"
@@ -177,6 +178,29 @@ def stepwise(serie, treino, cov, arquivo, estrategia, janela, n_jobs=1) -> list[
     return linhas
 
 
+def subconjuntos(blocos=None) -> list[tuple]:
+    """Todos os subconjuntos não vazios dos blocos (2^8 − 1 = 255)."""
+    blocos = tuple(BLOCOS_SUBSET if blocos is None else blocos)
+    return [c for k in range(1, len(blocos) + 1) for c in itertools.combinations(blocos, k)]
+
+
+def melhor_subconjunto(serie, treino, cov, arquivo, estrategia, janela, n_jobs=1) -> pd.DataFrame:
+    """Best subset por blocos (OLS): todos os subconjuntos no mesmo backtest, ordenados pela
+    MASE média. Usa os mesmos nomes do stepwise, então o cache reaproveita o que já rodou."""
+    subs = subconjuntos()
+    cands = [_candidato_blocos(estrategia, janela, c) for c in subs]
+    res = resumo(rodar(cands, treino, cov, [serie], arquivo, n_jobs))
+    res = res[(res["series"] == serie) & res["completo"].astype(bool)].set_index("candidato")
+    linhas = []
+    for c in subs:
+        nome = _nome_blocos(estrategia, janela, c)
+        if nome in res.index:
+            linhas.append({"series": serie, "blocos": "+".join(sorted(c)), "n_blocos": len(c),
+                           "media": float(res.loc[nome, "media"]), "ep": float(res.loc[nome, "ep"])})
+    return pd.DataFrame(linhas, columns=["series", "blocos", "n_blocos", "media", "ep"]) \
+        .sort_values("media", ignore_index=True)
+
+
 # ---------------------------------------------------------------- Ljung-Box
 
 def residuos_ols(y, cov, serie, estrategia, janela, blocos) -> pd.Series:
@@ -215,10 +239,11 @@ def estagio(n_jobs: int) -> None:
         rodar([sarimax[serie]], treino, cov, [serie], arquivo, n_jobs)
     res = resumo(rodar([], treino, cov, SERIES, arquivo, n_jobs))
 
-    passos, lbs = [], []
+    passos, lbs, subsets = [], [], []
     for serie in SERIES:
         p = _melhor_ols(res, serie)
         passos += stepwise(serie, treino, cov, arquivo, p["estrategia"], p["janela"], n_jobs)
+        subsets.append(melhor_subconjunto(serie, treino, cov, arquivo, p["estrategia"], p["janela"], n_jobs))
         r = residuos_ols(treino[serie], cov, serie, p["estrategia"], p["janela"], p["blocos"])
         lbs.append(ljungbox(r, model_df=0, lags=LAGS_LB_OLS).assign(series=serie, modelo="ols"))
         s = sarimax[serie].params
@@ -227,6 +252,7 @@ def estagio(n_jobs: int) -> None:
 
     pd.DataFrame(passos, columns=["series", "passo", "bloco_adicionado", "blocos", "media"]).to_csv(
         RESULTADOS / "stepwise_linear.csv", index=False)
+    pd.concat(subsets, ignore_index=True).to_csv(RESULTADOS / "subset_linear.csv", index=False)
     pd.concat(lbs, ignore_index=True)[["series", "modelo", "lag", "stat", "p"]].to_csv(
         RESULTADOS / "ljungbox_linear.csv", index=False)
 
