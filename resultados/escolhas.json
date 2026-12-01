@@ -34,22 +34,22 @@
     },
     "linear": {
       "classe": "linear",
-      "candidato": "ols_recursiva_j730_[dow+feriado+lags+medias_lag]",
+      "candidato": "ols_recursiva_j730_[dow+feriado+lags+preco]",
       "params": {
         "blocos": [
           "dow",
           "feriado",
-          "lags",
-          "medias_lag"
+          "preco",
+          "lags"
         ],
         "estrategia": "recursiva",
         "janela": 730,
         "modelo": "ols"
       },
-      "media": 0.7126336235812516,
-      "ep": 0.07543021851230645,
-      "segundo": "ols_recursiva_j730_[dow+feriado+lags+medias_lag+preco]",
-      "media_segundo": 0.7129693169514297,
+      "media": 0.7043879385748429,
+      "ep": 0.07562312866762644,
+      "segundo": "ols_recursiva_j730_[dow+evento+feriado+fourier+lags+preco]",
+      "media_segundo": 0.7078202173209316,
       "empate": true
     },
     "arvore": {
